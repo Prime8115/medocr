@@ -627,3 +627,11 @@ def test_a_printed_line_tax_is_never_replaced():
     f["line_items"][0]["igst_amount"] = _leaf("3149.99")
     complete_from_the_bill(f)
     assert _v(f["line_items"][0], "igst_amount") == "3149.99"
+
+
+def test_a_carrier_printed_with_its_branch_pin_is_kept():
+    # Soham ERP's GST invoice: the carrier's branch PIN on the label's own line.
+    text = "L.R.No. :           Date  :\nTransport :ZENTRA CARGO SANAND-382110\nDispatch To :4 PLOT NO-22"
+    assert extract_references(text)["transport"] == "ZENTRA CARGO SANAND-382110"
+    # The parties' address under an empty label is still no carrier.
+    assert extract_references("Transport :\n12 STATION ROAD PUNE-411001")["transport"] is None

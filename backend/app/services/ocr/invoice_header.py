@@ -226,6 +226,24 @@ def _is_address_not_carrier(found: str) -> bool:
     return bool(_ADDRESS_LIKE.search(found))
 
 
+def _carrier_with_branch_pin(found: str, labels: List[str], text: str) -> bool:
+    """A carrier printed with its branch's PIN, on its label's own line.
+
+    Gujarat Enzyme prints "Transport :NOVA INDUSTRIAL CHANGODAR-382213": the
+    PIN alone made it look like an address flowing under the label, and the
+    transporter read blank. Kept only when the value follows the label and
+    its colon on the same line, and the trailing PIN is its only address mark.
+    """
+    pin = re.compile(r"[\s,\-]*\d{6}$")
+    if not pin.search(found) or _is_address_not_carrier(pin.sub("", found)):
+        return False
+    for label in labels:
+        loose = r"[\s.:\-&/]*".join(re.escape(w) for w in label.split()) + r"(?![A-Za-z])"
+        if re.search(loose + r"[ \t.]*:[ \t]*" + re.escape(found), text or "", re.I):
+            return True
+    return False
+
+
 # The next label, for a carrier's name - which may itself end in "TRANSPORT"
 # ("SHINDE TRANSPORT", "OM SAI TRANSPORT").
 _NEXT_LABEL_CARRIER = re.compile(
@@ -304,7 +322,8 @@ def extract_references(text: str, exclude: Optional[str] = None) -> Dict[str, Op
             # East India's empty "Depot Order No. :" sits over "Party Order No.".
             if found.isalpha() and re.search(re.escape(found) + r"[ \t]+(?:order|ord|ref|po)\b", text, re.I):
                 continue
-            if field == "transport" and _is_address_not_carrier(found):
+            if field == "transport" and _is_address_not_carrier(found) \
+                    and not _carrier_with_branch_pin(found, labels, text):
                 continue
             if field in ("po_no", "lr_no") and not _reference_shaped(field, found, text):
                 continue
