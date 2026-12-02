@@ -15,7 +15,9 @@ def build_connector(model: Connector, **overrides) -> BaseConnector:
     """
     config = model.config or {}
     if model.type == "webhook":
-        return WebhookConnector(config=config, secret=model.secret_ref, **overrides)
+        impl = WebhookConnector(config=config, secret=model.secret_ref, **overrides)
+        impl.shop_id = model.shop_id  # named in its test.ping
+        return impl
     if model.type == "file_export":
         return FileExportConnector(config=config)
     if model.type == "desktop_agent":

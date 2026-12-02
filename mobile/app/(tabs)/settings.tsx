@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
 import { useAuth } from '@/src/auth/AuthContext';
 import {
@@ -9,9 +9,13 @@ import {
   ConnectorType,
   createConnector,
   deleteConnector,
+  ErpOption,
+  errorDetail,
   getConnectorOptions,
   listConnectors,
+  rotateConnectorSecret,
   testConnector,
+  updateConnector,
 } from '@/src/api/connectors';
 import { changePassword } from '@/src/api/auth';
 import { inventoryCount, syncInventory } from '@/src/api/inventory';
@@ -27,8 +31,8 @@ import { colors, font, radius, spacing } from '@/src/theme/tokens';
 
 const TYPE_INFO: Record<ConnectorType, { label: string; help: string }> = {
   webhook: {
-    label: 'Webhook (HTTP)',
-    help: 'If your billing software can receive data at a web address (API).',
+    label: 'ERP (webhook)',
+    help: 'SohamERP, or any ERP or billing software that receives data at a web address (API).',
   },
   file_export: {
     label: 'File export (CSV/JSON)',
@@ -39,6 +43,11 @@ const TYPE_INFO: Record<ConnectorType, { label: string; help: string }> = {
     help: 'For older software with no API — a small helper on your shop PC writes the data in.',
   },
 };
+
+const DEFAULT_ERPS: ErpOption[] = [
+  { id: 'sohamerp', label: 'SohamERP', requires_secret: true },
+  { id: 'other', label: 'Other ERP', requires_secret: false },
+];
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -56,6 +65,9 @@ export default function SettingsScreen() {
   const [options, setOptions] = useState<ConnectorOptions | null>(null);
   const [saving, setSaving] = useState(false);
   const [testMsg, setTestMsg] = useState<Record<string, string>>({});
+  const [erp, setErp] = useState<ErpOption['id']>('sohamerp');
+  const [secretMode, setSecretMode] = useState<'generate' | 'own'>('generate');
+  const [newSecret, setNewSecret] = useState<string | null>(null);
 
   // change password
   const [curPw, setCurPw] = useState('');
@@ -69,6 +81,7 @@ export default function SettingsScreen() {
   const [invSyncing, setInvSyncing] = useState(false);
 
   const isOwner = user?.role === 'owner';
+  const erps = options?.erps ?? DEFAULT_ERPS;
 
   async function syncNow() {
     if (!invUrl.trim()) {
@@ -134,7 +147,15 @@ export default function SettingsScreen() {
     setSaving(true);
     try {
       const config: Record<string, unknown> = {};
-      if (type === 'webhook') config.url = url.trim();
+      if (type === 'webhook') {
+        config.url = url.trim();
+        config.erp = erp;
+        if (secretMode === 'own' && !secret.trim()) {
+          Alert.alert('Enter the signing secret', 'Or let MediScan make one.');
+          setSaving(false);
+          return;
+        }
+      }
       if (type === 'file_export') {
         if (format !== 'tally_prime_xml' && !outputDir.trim()) {
           Alert.alert('Output folder required', 'Enter a folder accessible to the MediScan server, or use the desktop agent for a shop PC.');
@@ -145,15 +166,20 @@ export default function SettingsScreen() {
         config.format = format;
         if (outputDir.trim()) config.output_dir = outputDir.trim();
       }
-      await createConnector({ type, name: name.trim(), config, secret: type === 'webhook' ? secret.trim() || undefined : undefined });
+      const made = await createConnector({
+        type, name: name.trim(), config,
+        secret: type === 'webhook' && secretMode === 'own' ? secret.trim() || undefined : undefined,
+        generate_secret: type === 'webhook' && secretMode === 'generate',
+      });
+      if (made.secret) setNewSecret(made.secret);
       setShowForm(false);
       setName('');
       setUrl('');
       setSecret('');
       setOutputDir('');
       await load();
-    } catch {
-      Alert.alert('Could not create connection', 'Only the shop owner can add connections.');
+    } catch (e: unknown) {
+      Alert.alert('Could not create connection', errorDetail(e, 'Check the details and try again.'));
     } finally {
       setSaving(false);
     }
@@ -163,14 +189,41 @@ export default function SettingsScreen() {
     setTestMsg((p) => ({ ...p, [id]: 'Testing…' }));
     try {
       const r = await testConnector(id);
-      setTestMsg((p) => ({ ...p, [id]: `${r.ok ? '✓' : '✗'} ${r.status}${r.response_body ? ` — ${r.response_body}` : ''}` }));
-    } catch {
-      setTestMsg((p) => ({ ...p, [id]: '✗ test failed' }));
+      setTestMsg((p) => ({ ...p, [id]: `${r.ok ? '✓' : '✗'} ${r.message ?? r.status}` }));
+    } catch (e: unknown) {
+      setTestMsg((p) => ({ ...p, [id]: '✗ ' + errorDetail(e, 'The test could not run.') }));
     }
   }
 
+  async function toggle(c: Connector) {
+    try {
+      await updateConnector(c.id, { enabled: !c.enabled });
+      await load();
+    } catch (e: unknown) {
+      Alert.alert('Could not change the connection', errorDetail(e, 'Try again.'));
+    }
+  }
+
+  function confirmRotate(c: Connector) {
+    Alert.alert('Make a new signing secret?', 'The old secret stops working now. Give the new one to the ERP team before the next send.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Make new secret',
+        onPress: async () => {
+          try {
+            const r = await rotateConnectorSecret(c.id);
+            if (r.secret) setNewSecret(r.secret);
+            await load();
+          } catch (e: unknown) {
+            Alert.alert('Could not make a new secret', errorDetail(e, 'Try again.'));
+          }
+        },
+      },
+    ]);
+  }
+
   function confirmDelete(c: Connector) {
-    Alert.alert('Remove connection?', c.name, [
+    Alert.alert('Remove connection?', `${c.name}\n\nNothing more will be sent to it. Documents already sent keep their receipts.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Remove',
@@ -179,8 +232,8 @@ export default function SettingsScreen() {
           try {
             await deleteConnector(c.id);
             await load();
-          } catch {
-            Alert.alert('Could not remove');
+          } catch (e: unknown) {
+            Alert.alert('Could not remove', errorDetail(e, 'Try again.'));
           }
         },
       },
@@ -221,6 +274,22 @@ export default function SettingsScreen() {
             <Text style={styles.mutedNote}>Only the shop owner can manage connections.</Text>
           )}
 
+          {newSecret && (
+            <View style={styles.secretBox}>
+              <Text style={styles.connName}>Signing secret — copy it now</Text>
+              <Text style={styles.help}>Give it to the ERP team through a secure channel. It is not shown again.</Text>
+              <Text selectable style={styles.secretText}>{newSecret}</Text>
+              <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm }}>
+                <TouchableOpacity style={styles.smallBtn} onPress={() => Share.share({ message: newSecret })}>
+                  <Text style={styles.smallBtnText}>Share</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.smallBtn} onPress={() => setNewSecret(null)}>
+                  <Text style={styles.smallBtnText}>Done</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+
           {loading ? (
             <Text style={styles.mutedNote}>Loading…</Text>
           ) : connectors.length === 0 ? (
@@ -231,22 +300,37 @@ export default function SettingsScreen() {
                 <View style={styles.rowBetween}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.connName}>{c.name}</Text>
-                    <Text style={styles.connType}>{TYPE_INFO[c.type].label}</Text>
+                    <Text style={styles.connType}>
+                      {c.type === 'webhook'
+                        ? (erps.find((x) => x.id === (c.config.erp ?? 'other'))?.label ?? TYPE_INFO.webhook.label)
+                        : TYPE_INFO[c.type].label}
+                      {c.enabled ? '' : ' · disabled'}
+                      {c.type === 'webhook' ? (c.has_secret ? ' · signed' : ' · unsigned') : ''}
+                    </Text>
+                    {c.type === 'webhook' && <Text style={styles.connType} numberOfLines={1}>{String(c.config.url ?? '')}</Text>}
                     {c.type === 'desktop_agent' && c.config.pairing_code != null && (
                       <Text style={styles.pairing}>Pairing code: {String(c.config.pairing_code)}</Text>
                     )}
                   </View>
-                  <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+                </View>
+                {isOwner && (
+                  <View style={styles.connActions}>
                     <TouchableOpacity style={styles.smallBtn} onPress={() => runTest(c.id)}>
                       <Text style={styles.smallBtnText}>Test</Text>
                     </TouchableOpacity>
-                    {isOwner && (
-                      <TouchableOpacity style={styles.smallBtnDanger} onPress={() => confirmDelete(c)}>
-                        <Text style={styles.smallBtnDangerText}>Remove</Text>
+                    <TouchableOpacity style={styles.smallBtn} onPress={() => toggle(c)}>
+                      <Text style={styles.smallBtnText}>{c.enabled ? 'Disable' : 'Enable'}</Text>
+                    </TouchableOpacity>
+                    {c.type === 'webhook' && (
+                      <TouchableOpacity style={styles.smallBtn} onPress={() => confirmRotate(c)}>
+                        <Text style={styles.smallBtnText}>New secret</Text>
                       </TouchableOpacity>
                     )}
+                    <TouchableOpacity style={styles.smallBtnDanger} onPress={() => confirmDelete(c)}>
+                      <Text style={styles.smallBtnDangerText}>Remove</Text>
+                    </TouchableOpacity>
                   </View>
-                </View>
+                )}
                 {testMsg[c.id] && <Text style={styles.testMsg}>{testMsg[c.id]}</Text>}
               </View>
             ))
@@ -275,10 +359,27 @@ export default function SettingsScreen() {
 
               {type === 'webhook' && (
                 <>
-                  <Text style={styles.fieldLabel}>Endpoint URL</Text>
-                  <TextInput style={styles.input} value={url} onChangeText={setUrl} autoCapitalize="none" placeholder="https://…" placeholderTextColor={colors.textMuted} />
-                  <Text style={styles.fieldLabel}>Signing secret (optional)</Text>
-                  <TextInput style={styles.input} value={secret} onChangeText={setSecret} placeholder="Shared secret" placeholderTextColor={colors.textMuted} />
+                  <Text style={styles.fieldLabel}>ERP</Text>
+                  <View style={styles.typeChips}>
+                    {erps.map((x) => (
+                      <TouchableOpacity key={x.id} onPress={() => setErp(x.id)} style={[styles.typeChip, erp === x.id && styles.typeChipActive]}>
+                        <Text style={[styles.typeChipText, erp === x.id && styles.typeChipTextActive]}>{x.label}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                  <Text style={styles.fieldLabel}>ERP endpoint URL</Text>
+                  <TextInput style={styles.input} value={url} onChangeText={setUrl} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder="https://erp.example.com/…" placeholderTextColor={colors.textMuted} />
+                  <Text style={styles.fieldLabel}>Signing secret</Text>
+                  <View style={styles.typeChips}>
+                    {([['generate', 'MediScan makes one'], ['own', 'ERP team gave me one']] as const).map(([mode, label]) => (
+                      <TouchableOpacity key={mode} onPress={() => setSecretMode(mode)} style={[styles.typeChip, secretMode === mode && styles.typeChipActive]}>
+                        <Text style={[styles.typeChipText, secretMode === mode && styles.typeChipTextActive]}>{label}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                  {secretMode === 'own' && (
+                    <TextInput style={[styles.input, { marginTop: spacing.sm }]} value={secret} onChangeText={setSecret} autoCapitalize="none" autoCorrect={false} placeholder="Shared secret" placeholderTextColor={colors.textMuted} />
+                  )}
                 </>
               )}
               {type === 'file_export' && (
@@ -386,6 +487,9 @@ const styles = StyleSheet.create({
   connItem: { borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: spacing.md },
   connName: { ...font.h3, color: colors.text },
   connType: { ...font.caption, color: colors.textSecondary, marginTop: 2 },
+  connActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
+  secretBox: { borderWidth: 1, borderColor: colors.primary, borderRadius: radius.md, padding: spacing.md, marginTop: spacing.sm },
+  secretText: { ...font.body, color: colors.text, fontFamily: 'monospace', marginTop: spacing.xs },
   pairing: { ...font.caption, color: colors.primaryDark, marginTop: spacing.xs, fontWeight: '600' },
   smallBtn: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: colors.surfaceAlt },
   smallBtnText: { ...font.label, color: colors.primary },

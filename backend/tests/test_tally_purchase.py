@@ -141,7 +141,6 @@ def test_tally_download_is_pending_until_owner_reports_a_matching_receipt(client
     assert accepted.json()["status"] == "reported_imported"
     assert client.post(url + "/report", params=params, json=report, headers=owner).status_code == 200
     assert client.get(url + "/download", params=params, headers=owner).status_code == 409
-    assert client.delete(f"/v1/connectors/{connector_id}", headers=owner).status_code == 409
     assert client.patch(f"/v1/connectors/{connector_id}", json={"config": {"format": "json"}},
                         headers=owner).status_code == 409
 
@@ -153,6 +152,15 @@ def test_tally_download_is_pending_until_owner_reports_a_matching_receipt(client
         staff_headers = {"Authorization": f"Bearer {create_access_token(staff.id, shop_id, staff.role)}"}
     assert client.get(url + "/export-status", params=params, headers=staff_headers).status_code == 200
     assert client.post(url + "/report", params=params, json=report, headers=staff_headers).status_code == 403
+
+    # Removing the connection keeps its export history and the import report on it.
+    assert client.delete(f"/v1/connectors/{connector_id}", headers=owner).status_code == 204
+    assert all(c["id"] != connector_id for c in client.get("/v1/connectors/", headers=owner).json())
+    with db_session() as db:
+        assert db.query(TallyExport).filter(TallyExport.connector_id == connector_id).count() == 1
+        assert db.get(Connector, connector_id).enabled is False
+    assert client.get(url + "/export-status", params=params, headers=owner).json()["status"] == "reported_imported"
+    assert client.get(url + "/download", params=params, headers=owner).status_code == 404
 
 
 def test_tally_not_imported_requires_reason_and_allows_one_reviewed_retry(client, db_session):

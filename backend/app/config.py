@@ -151,6 +151,12 @@ class Settings(BaseSettings):
     allow_mock_ocr: bool = False
     low_confidence_threshold: float = 0.6
 
+    # --- ERP connectors ---
+    # A cloud install must not POST invoices to its own network (loopback,
+    # private, link-local addresses). A self-hosted install beside its ERP
+    # (SohamERP's server) sets WEBHOOK_ALLOW_PRIVATE_HOSTS=true to reach it.
+    webhook_allow_private_hosts: bool = False
+
     # --- Storage ---
     storage_backend: str = "local"  # "local" | "s3"
     storage_local_dir: str = "./storage"

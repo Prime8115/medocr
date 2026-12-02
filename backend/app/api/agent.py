@@ -27,7 +27,8 @@ def get_agent_connector(token: str = Depends(_agent_scheme), db: Session = Depen
     if payload.get("type") != "agent":
         raise _CRED_EXC
     connector = db.get(Connector, payload.get("sub"))
-    if not connector or connector.type != "desktop_agent":
+    # A removed agent's token stops working, as when removal deleted the row.
+    if not connector or connector.type != "desktop_agent" or connector.removed_at is not None:
         raise _CRED_EXC
     return connector
 
@@ -37,7 +38,8 @@ def pair_agent(body: AgentPairRequest, db: Session = Depends(get_db)):
     """Exchange a one-time pairing code for a long-lived agent token."""
     code = body.code.strip().upper()
     # Find an unpaired desktop_agent connector with this code.
-    candidates = db.query(Connector).filter(Connector.type == "desktop_agent").all()
+    candidates = db.query(Connector).filter(Connector.type == "desktop_agent",
+                                            Connector.removed_at.is_(None)).all()
     connector = next(
         (c for c in candidates if (c.config or {}).get("pairing_code", "").upper() == code and not (c.config or {}).get("paired")),
         None,

@@ -39,6 +39,13 @@ class _Handler(BaseHTTPRequestHandler):
         pass  # silence
 
 
+@pytest.fixture(autouse=True)
+def _erp_on_this_machine(monkeypatch):
+    # The receiver listens on 127.0.0.1: allowed as on a self-hosted install
+    # beside its ERP, refused by default on the cloud server.
+    monkeypatch.setattr(settings, "webhook_allow_private_hosts", True)
+
+
 @pytest.fixture()
 def webhook_server():
     RECEIVED.clear()

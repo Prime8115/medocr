@@ -8,6 +8,7 @@ import hmac
 
 SIGNATURE_HEADER = "X-MediScan-Signature"
 PAYLOAD_VERSION_HEADER = "X-MediScan-Payload-Version"
+EVENT_HEADER = "X-MediScan-Event"  # document.approved | test.ping
 
 
 def sign(secret: str, body: bytes) -> str:

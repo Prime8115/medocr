@@ -42,7 +42,24 @@ For a FastAPI receiver, read `await request.body()` before JSON parsing and veri
 
 ## MediScan setup and operation
 
-The shop owner creates a **Webhook (HTTP)** connector in Settings with the endpoint URL and shared secret. A connection test sends a synthetic `test.ping` event; the ERP endpoint should acknowledge it without creating a voucher. On a real document, the reviewer corrects fields, approves, then chooses **Send to software**. The review screen shows each connector's separate outcome. A failed connector can be retried; a received or imported delivery is idempotent and will not be posted again by MediScan's normal resend action.
+The shop owner opens **Settings → Connections → Add connection**, chooses **ERP connection**, then picks the ERP:
+
+| ERP | Signing secret | Notes |
+| --- | --- | --- |
+| **SohamERP** | Always required. MediScan makes one (shown once, to copy to the ERP team), or the owner pastes the one SohamERP issued. It cannot be removed, only replaced. | Same request contract as below. |
+| **Other ERP or software** | Recommended; may be generated, pasted, or (not recommended) left off. | Any receiver that follows this guide. |
+
+The endpoint must be an `https://` (or `http://`) address with a host and no user name or password in it. A cloud MediScan refuses addresses on its own network (localhost, private, link-local); a self-hosted MediScan beside its ERP sets `WEBHOOK_ALLOW_PRIVATE_HOSTS=true` to reach, say, `http://erp-api:8080/...` on the same network. MediScan never follows a redirect: give it the final address.
+
+**Test** sends one signed request at once, with no retries, and states plainly what happened: connected (and the voucher reference if the receiver returned `imported`), wrong signature (`401`/`403`), wrong path (`404`), a redirect, an ERP error (`5xx`), a business rejection with its `reason`, or that the address, certificate or connection failed. The test request is:
+
+```json
+{"payload_version": "1.0", "event": "test.ping", "test": true, "document_id": null, "shop_id": "<shop>", "data": {}}
+```
+
+with headers `X-MediScan-Event: test.ping`, `X-MediScan-Payload-Version: 1.0` and `X-MediScan-Signature`. Real documents carry `X-MediScan-Event: document.approved`. The ERP endpoint should verify the signature and acknowledge a `test.ping` with `200 {"status":"received"}` without creating a voucher.
+
+Each connection can be **edited** (name, URL, a replacement secret), **disabled** (nothing is sent until enabled again), given a **new secret** (the old one stops working at once; the new one is shown once), and **removed**. Removing a connection that already sent documents keeps it hidden in the background so those documents' delivery receipts and any Tally export history stay intact; nothing is ever sent to it again and its secret is erased. A desktop agent's token stops working when its connection is removed. A `4xx` answer (other than `408`/`429`) is not retried: a refusal or wrong address will not change on a retry. On a real document, the reviewer corrects fields, approves, then chooses **Send to software**. The review screen shows each connector's separate outcome. A failed connector can be retried; a received or imported delivery is idempotent and will not be posted again by MediScan's normal resend action.
 
 The document status **pushed** means every enabled **automatic** connector confirmed delivery. The manual Tally XML pilot is tracked separately and never counts as a successful push. The delivery state gives the stronger meaning: **queued** (waiting for desktop agent), **file_written** (written to a folder, ERP import unconfirmed), **received** (webhook accepted, ERP import unconfirmed), **imported** (ERP supplied a voucher reference), or **failed**. If one automatic connector fails, the document remains approved and its successful deliveries stay recorded.
 

@@ -10,12 +10,14 @@ class ConnectorCreate(BaseModel):
     config: dict = {}
     secret: Optional[str] = None  # webhook HMAC secret; stored server-side
     enabled: bool = True
+    # A webhook may ask MediScan to make its signing secret; it is returned once.
+    generate_secret: bool = False
 
 
 class ConnectorUpdate(BaseModel):
     name: Optional[str] = None
     config: Optional[dict] = None
-    secret: Optional[str] = None
+    secret: Optional[str] = None  # "" removes the signing secret
     enabled: Optional[bool] = None
 
 
@@ -27,8 +29,19 @@ class ConnectorOut(BaseModel):
     enabled: bool
     has_secret: bool = False
     created_at: datetime
+    # Only in the response that created or rotated it: copy it to the ERP now.
+    secret: Optional[str] = None
 
     model_config = {"from_attributes": True}
+
+
+class ConnectorTestOut(BaseModel):
+    status: str
+    ok: bool
+    message: str
+    response_code: Optional[int] = None
+    response_body: Optional[str] = None
+    attempts: int = 1
 
 
 class DeliveryOut(BaseModel):

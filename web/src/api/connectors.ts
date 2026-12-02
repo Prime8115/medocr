@@ -11,6 +11,8 @@ export interface Connector {
   enabled: boolean;
   has_secret: boolean;
   created_at: string;
+  /** Only in the response that created or rotated it. */
+  secret?: string | null;
 }
 
 export interface ConnectorCreate {
@@ -19,12 +21,21 @@ export interface ConnectorCreate {
   config?: Record<string, unknown>;
   secret?: string;
   enabled?: boolean;
+  generate_secret?: boolean;
+}
+
+export interface ErpOption {
+  id: 'sohamerp' | 'other';
+  label: string;
+  requires_secret: boolean;
 }
 
 export interface ConnectorOptions {
   types: ConnectorType[];
+  erps?: ErpOption[];
   formats: string[];
   profiles: string[];
+  private_hosts_allowed?: boolean;
 }
 
 export async function getConnectorOptions(): Promise<ConnectorOptions> {
@@ -47,6 +58,17 @@ export async function updateConnector(id: string, body: Partial<ConnectorCreate>
   return res.data as Connector;
 }
 
+export async function rotateConnectorSecret(id: string): Promise<Connector> {
+  const res = await api.post(`/v1/connectors/${id}/secret`);
+  return res.data as Connector;
+}
+
+/** The server's reason for a refused request, or a fallback. */
+export function errorDetail(err: unknown, fallback: string): string {
+  const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+  return typeof detail === 'string' ? detail : fallback;
+}
+
 export async function deleteConnector(id: string): Promise<void> {
   await api.delete(`/v1/connectors/${id}`);
 }
@@ -54,6 +76,7 @@ export async function deleteConnector(id: string): Promise<void> {
 export interface TestResult {
   status: string;
   ok: boolean;
+  message?: string;
   response_code?: number | null;
   response_body?: string | null;
   attempts: number;
