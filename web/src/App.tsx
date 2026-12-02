@@ -1,5 +1,5 @@
 import { BrowserRouter as Router, Routes, Route, NavLink, Navigate } from 'react-router-dom';
-import { Settings as SettingsIcon, FileText, LogOut, Boxes, Truck, Flag, Building2, Users } from 'lucide-react';
+import { Settings as SettingsIcon, FileText, LogOut, Boxes, Truck, Flag, Building2, Users, BarChart3, Activity } from 'lucide-react';
 import './index.css';
 
 import ReviewQueue from './components/ReviewQueue';
@@ -11,6 +11,7 @@ import Login from './components/Login';
 import ProblemReports from './components/ProblemReports';
 import Organization from './components/Organization';
 import PlatformOrgs from './components/PlatformOrgs';
+import { ClientAnalytics, OrgAnalytics, PlatformAnalytics } from './components/Analytics';
 import WorkspaceSwitcher from './components/WorkspaceSwitcher';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 
@@ -47,11 +48,21 @@ function Shell() {
             <SettingsIcon size={18} /> Integrations
           </div>
         </NavLink>
+        {user?.role === 'owner' && <NavLink to="/analytics" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <BarChart3 size={18} /> Analytics
+          </div>
+        </NavLink>}
         <NavLink to="/organization" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <Users size={18} /> Organization
           </div>
         </NavLink>
+        {user?.is_platform_admin && <NavLink to="/admin/analytics" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <Activity size={18} /> Platform analytics
+          </div>
+        </NavLink>}
         {user?.is_platform_admin && <NavLink to="/admin/orgs" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <Building2 size={18} /> Organizations
@@ -82,6 +93,9 @@ function Shell() {
           <Route path="/suppliers" element={<Suppliers />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/organization" element={<Organization />} />
+          <Route path="/analytics" element={user?.role === 'owner' ? <OrgAnalytics /> : <Navigate to="/queue" replace />} />
+          <Route path="/admin/analytics" element={user?.is_platform_admin ? <PlatformAnalytics /> : <Navigate to="/queue" replace />} />
+          <Route path="/admin/analytics/:clientId" element={user?.is_platform_admin ? <ClientAnalytics /> : <Navigate to="/queue" replace />} />
           <Route path="/admin/orgs" element={user?.is_platform_admin ? <PlatformOrgs /> : <Navigate to="/queue" replace />} />
           <Route path="/admin/reports" element={user?.is_platform_admin ? <ProblemReports /> : <Navigate to="/queue" replace />} />
           <Route path="*" element={<Navigate to="/queue" replace />} />
