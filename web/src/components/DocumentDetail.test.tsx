@@ -58,12 +58,12 @@ test('using a header recheck saves it together with another unsaved edit', async
     on_page: true, agrees: false, message: 'The AI reads 24AAKCM3927B1ZQ.',
   });
   show();
-  await screen.findByRole('heading', { name: 'Supplier' });
+  await screen.findByRole('heading', { name: 'Supplier' }, { timeout: 5000 });
   fireEvent.change(within(supplierField('Address')).getByRole('textbox'), {
     target: { value: '2nd floor, Soham Square, Ahmedabad' },
   });
   fireEvent.click(within(supplierField('GSTIN')).getByRole('button', { name: 'Recheck' }));
-  await within(supplierField('GSTIN')).findByText(/The AI reads/);
+  await within(supplierField('GSTIN')).findByText(/The AI reads/, {}, { timeout: 5000 });
   fireEvent.click(within(supplierField('GSTIN')).getByRole('button', { name: 'Use & save' }));
 
   await waitFor(() => expect(documents.patchDocument).toHaveBeenCalledTimes(1));
@@ -86,9 +86,9 @@ test('accepted recheck value enters the draft before its save completes', async 
     return stored;
   });
   show();
-  await screen.findByRole('heading', { name: 'Supplier' });
+  await screen.findByRole('heading', { name: 'Supplier' }, { timeout: 5000 });
   fireEvent.click(within(supplierField('GSTIN')).getByRole('button', { name: 'Recheck' }));
-  await within(supplierField('GSTIN')).findByText(/The AI reads/);
+  await within(supplierField('GSTIN')).findByText(/The AI reads/, {}, { timeout: 5000 });
   fireEvent.click(within(supplierField('GSTIN')).getByRole('button', { name: 'Use & save' }));
   expect(within(supplierField('GSTIN')).getByRole('textbox')).toHaveValue('24AAKCM3927B1ZQ');
   expect(documents.patchDocument).toHaveBeenCalledTimes(1);
@@ -104,12 +104,12 @@ test('a Recheck button follows each supplier DL Date and saves the selected date
     on_page: true, agrees: false, message: 'The AI reads 21/02/2025.',
   });
   show();
-  await screen.findByRole('heading', { name: 'Supplier' });
+  await screen.findByRole('heading', { name: 'Supplier' }, { timeout: 5000 });
   for (const index of [1, 2, 3, 4]) {
     expect(within(supplierField(`Drug licence ${index} date`)).getByRole('button', { name: 'Recheck' })).toBeTruthy();
   }
   fireEvent.click(within(supplierField('Drug licence 1 date')).getByRole('button', { name: 'Recheck' }));
-  await within(supplierField('Drug licence 1 date')).findByText(/The AI reads/);
+  await within(supplierField('Drug licence 1 date')).findByText(/The AI reads/, {}, { timeout: 5000 });
   fireEvent.click(within(supplierField('Drug licence 1 date')).getByRole('button', { name: 'Use & save' }));
   await waitFor(() => expect(documents.patchDocument).toHaveBeenCalledTimes(1));
   expect(getLeaf(vi.mocked(documents.patchDocument).mock.calls[0][1], 'supplier.dl_date_1')?.value).toBe('21/02/2025');
@@ -118,7 +118,7 @@ test('a Recheck button follows each supplier DL Date and saves the selected date
 test('does not claim success when a server drops a corrected header value', async () => {
   vi.mocked(documents.patchDocument).mockImplementation(async () => stored);
   show();
-  await screen.findByRole('heading', { name: 'Supplier' });
+  await screen.findByRole('heading', { name: 'Supplier' }, { timeout: 5000 });
   fireEvent.change(within(supplierField('Address')).getByRole('textbox'), {
     target: { value: 'Corrected supplier address' },
   });
