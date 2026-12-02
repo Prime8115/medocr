@@ -1259,6 +1259,23 @@ def _discount_as_a_figure(fields: dict) -> None:
         leaf["value"] = str(leaf["value"]).strip().lstrip("-").strip()
 
 
+def sign_round_off(fields: dict) -> None:
+    """Give a round-off printed without its sign the sign the bill's own
+    figures prove. Klingen prints "Roundoff 0.20" while its taxable 55,212.50
+    and GST 9,063.50 come to 64,276.20 and its total is 64,276.00: it took
+    the 0.20 off. Changed only when the figures settle it to the paisa.
+    """
+    invoice = fields.get("invoice") or {}
+    off, total = _num(invoice.get("round_off")), _num(invoice.get("total_amount"))
+    taxable, gst = _num(invoice.get("total_taxable_amount")), _num(invoice.get("total_gst_amount"))
+    if not off or None in (total, taxable, gst):
+        return
+    before = taxable + gst
+    if abs(total - before - off) >= 0.005 and abs(total - before + off) < 0.005:
+        leaf = invoice["round_off"]
+        leaf["value"] = _fmt(-off)
+
+
 def complete_from_the_bill(fields: dict) -> List[str]:
     """Fill fields that the bill states implicitly, for EITHER reader.
 

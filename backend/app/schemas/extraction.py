@@ -135,6 +135,10 @@ class InvoiceMeta(BaseModel):
     # note, advance or TDS it settles on the same bill (Aristo's "Amount
     # Payable: -90.00" after a 6,667 credit note; Graciera's "TOPAY 12479.00").
     amount_payable: Field = Field()
+    # The round-off the bill prints ("Round Off -0.36", "Rounding 0.04"),
+    # signed: what brought its lines and tax to the rupee of total_amount -
+    # the Net Amount shown to reviewers.
+    round_off: Field = Field()
     due_date: Field = Field()
 
     # --- statutory / transport references a pharmacy has to keep ---

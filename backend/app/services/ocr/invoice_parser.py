@@ -27,6 +27,7 @@ from typing import Dict, List, Optional, Tuple
 from app.services.ocr.amount_words import total_from_words
 from app.services.ocr.invoice_header import (
     extract_references,
+    extract_round_off,
     extract_totals,
     is_interstate,
     local_tax_head,
@@ -2933,6 +2934,9 @@ def _labelled_totals(invoice_meta: dict, text: str) -> None:
     igst = _printed_igst_total(text)
     if igst and not (invoice_meta.get("total_igst_amount") or {}).get("value"):
         invoice_meta["total_igst_amount"] = _f(igst)
+    round_off = extract_round_off(text)
+    if round_off is not None and not (invoice_meta.get("round_off") or {}).get("value"):
+        invoice_meta["round_off"] = _f(round_off)
 
 
 def _printed_igst_total(text: str) -> Optional[str]:

@@ -21,6 +21,7 @@ from app.services.ocr.base import OCRError, OCRProvider
 from app.services.ocr.classify import classify_text
 from app.services.ocr.invoice_checks import (
     complete_from_the_bill,
+    sign_round_off,
     drop_copied_pans,
     refile_party_pans,
     show_combined_utgst,
@@ -80,7 +81,7 @@ def _overall_confidence(fields: dict):
 # subtotal under the same label. The later chunk's value wins for these.
 _FOOT_FIELDS = frozenset({
     "total_amount", "total_taxable_amount", "total_discount_amount", "total_gst_amount",
-    "total_cgst_amount", "total_sgst_amount", "total_igst_amount", "total_utgst_amount",
+    "total_cgst_amount", "total_sgst_amount", "total_igst_amount", "total_utgst_amount", "round_off",
 })
 # Chunks that read the same header field differently, kept on the merged
 # fields until _read_with_ai turns them into warnings.
@@ -369,6 +370,7 @@ def _finalize(resolved_type, fields, pipeline, pages, failed_pages=0, hints=None
 
         check_warnings.extend(einvoice_qr.apply(fields))
         complete_from_the_bill(fields)
+        sign_round_off(fields)
         refile_party_pans(fields, hints.get("document_text") or hints.get("party_text") or "")
         drop_copied_pans(fields, hints.get("document_text") or hints.get("party_text") or "")
         items = fields.get("line_items") or []

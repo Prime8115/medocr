@@ -31,9 +31,15 @@ dates as `normalized: "YYYY-MM-DD"`).
 `medications[]{name,strength,form,frequency,duration,instructions}`.
 
 ### Invoice `data`
-`supplier{name,gstin,address}`, `invoice{invoice_no,invoice_date,total_amount}`,
+`supplier{name,gstin,address}`, `invoice{invoice_no,invoice_date,total_amount,round_off}`,
 `line_items[]{description,pack,batch_no,expiry,quantity,free_quantity,mrp,ptr,pts,`
 `rate,rate_source,discount_percent,amount,hsn,gst_percent}`.
+
+`total_amount` is the bill's **Net Amount** - its final value after round-off,
+as the review screens label it. `round_off` is the round-off the bill prints,
+signed (`"0.04"`, `"-0.36"`), or null when the bill prints none; it is never
+invented. In flat export rows they are `invoice_net_amount` (also
+`final_amount`) and `round_off`; a line's own `net_amount` is that line's.
 
 **Prices are not interchangeable.** An Indian pharma invoice prints several per
 line, so each has its own field:

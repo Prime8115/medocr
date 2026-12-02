@@ -347,6 +347,44 @@ def extract_references(text: str, exclude: Optional[str] = None) -> Dict[str, Op
     return out
 
 
+# The bill's round-off: "Round Off -0.36", "Rounding 0.04" (Gujarat Enzyme),
+# "ROUNDING OFF 0.40", "Round Off(+) 0.12", "Round off 0.33-", "Less Rounding
+# Off 0.44", "Round Off : -.40". Not a rounded TOTAL: "TOTAL (ROUNDED OFF) :
+# 73,000.00" and "Round Off Value : 1,23,456.000" print the total itself.
+_ROUND_OFF = re.compile(
+    r"(?<![(\w])(?P<less>less\s*[:/]?\s*)?(?:add\s*[:/]?\s*)?"
+    r"(?:round(?:ed|ing)?[\s\-/]*off|rounding|r\s*[./]\s*off|rnd\.?\s*off)(?![\w)])"
+    r"[ \t]*(?:\((?P<mark>[+-])\))?[ \t]*(?:amt\.?|amount)?[ \t]*[:=]?[ \t]*(?:rs\.?|inr|₹)?[ \t]*"
+    r"(?P<sign>[+-])?[ \t]*(?P<value>\d{0,2}\.\d{1,2}|\d)(?P<trail>-)?(?![\d,.])",
+    re.I,
+)
+
+
+def extract_round_off(text: str) -> Optional[str]:
+    """The round-off the bill prints, signed ("-0.36"), or None.
+
+    Under a rupee only - a round-off brings the total to the rupee; a larger
+    figure beside the label is a total. Every copy of the bill prints the same
+    one; two different figures are left for a reviewer.
+    """
+    found = set()
+    for m in _ROUND_OFF.finditer(text or ""):
+        value = float(m.group("value"))
+        if value >= 1:
+            continue
+        # Two figures under one label - Mankind's "Less Rounding Off 0.00
+        # 0.24" - name no single round-off.
+        after = re.match(r"[ \t]+-?(\d{0,2}\.\d{1,2})(?![\d,.])", text[m.end():])
+        if after and float(after.group(1)) != value:
+            return None
+        negative = (m.group("sign") == "-" or m.group("mark") == "-" or bool(m.group("trail"))
+                    or (bool(m.group("less")) and m.group("sign") != "+" and m.group("mark") != "+"))
+        found.add(-value if negative and value else value)
+    if len(found) != 1:
+        return None
+    return f"{found.pop():.2f}".replace("-0.00", "0.00")
+
+
 def extract_totals(text: str) -> Dict[str, Optional[str]]:
     """Invoice-level tax and discount totals, where the bill prints them."""
     out: Dict[str, Optional[str]] = {}
