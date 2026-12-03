@@ -576,6 +576,15 @@ def test_line_tax_is_on_the_value_after_the_lines_own_discount():
     assert _tax_base(after) == "1145.61"
 
 
+def test_a_zero_quantity_leaves_the_amount_as_the_tax_base():
+    """A quantity read as 0 once divided by zero, and a crash sends the whole
+    bill to the AI."""
+    from app.services.ocr.invoice_parser import _tax_base
+
+    item = {"amount": _leaf("1145.61"), "quantity": _leaf("0.00"), "pts": _leaf("127.29"),
+            "discount_percent": _leaf("10.00")}
+    assert _tax_base(item) == "1145.61"
+
 def test_net_rate_and_amount_already_include_the_printed_discount():
     """A separate PTS proves that Net Rate/Amount already include 3% off."""
     from app.services.ocr.invoice_parser import _build_item, _tax_base

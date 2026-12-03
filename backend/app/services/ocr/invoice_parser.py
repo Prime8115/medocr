@@ -1406,7 +1406,9 @@ def _tax_base(item: dict, rate_cell=None) -> Optional[str]:
     amount = _num((item.get("amount") or {}).get("value"))
     disc = _num((item.get("discount_percent") or {}).get("value"))
     qty = _num((item.get("quantity") or {}).get("value"))
-    if amount is None or not disc or not 0 < float(disc) < 100 or not qty:
+    # A quantity read as "0" (a misread scan, a free-goods line) gives no
+    # price per unit to test the discount against.
+    if amount is None or not disc or not 0 < float(disc) < 100 or not qty or not float(qty):
         return amount
     # ...unless the line's gross shows the discount already taken: Lupin's
     # 30,510.00 less its 10% IS the 27,459.00 printed - at a PTS that is
