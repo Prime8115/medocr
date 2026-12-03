@@ -34,7 +34,7 @@ from app.config import settings
 from app.services.ocr.pdf_table import Word, tables_from_words
 
 __all__ = [
-    "available", "describe", "page_words", "tables_from_words",
+    "available", "describe", "engine", "page_words", "tables_from_words",
     "tables_per_page", "words_per_page", "words_to_text",
 ]
 
@@ -118,8 +118,31 @@ def single_threaded_env() -> dict:
     return {**os.environ, "OMP_THREAD_LIMIT": "1"}
 
 
+def _paddle_words(image, dpi: int) -> Optional[List[Word]]:
+    """PP-OCRv6's words when it is the chosen engine (OCR_SCAN_ENGINE=paddle),
+    cleaned and filtered exactly like Tesseract's - or None to use Tesseract."""
+    if settings.ocr_scan_engine != "paddle":
+        return None
+    from app.services.ocr import paddle_words
+
+    if not paddle_words.available():
+        return None
+    words = paddle_words.page_words(image, dpi)
+    if words is None:
+        return None
+    out: List[Word] = []
+    for word in words:
+        text = _clean_word(str(word["text"]))
+        if text and float(word.get("conf", 100)) >= MIN_WORD_CONFIDENCE:
+            out.append({**word, "text": text})
+    return out
+
+
 def page_words(image, dpi: int = RENDER_DPI) -> List[Word]:
     """Positioned words for one rendered page image, or [] if Tesseract cannot."""
+    paddle = _paddle_words(image, dpi)
+    if paddle is not None:
+        return paddle
     try:
         from PIL import Image  # noqa: F401  (image is already a PIL image)
 
@@ -203,16 +226,33 @@ def words_to_text(words: Sequence[Word], line_tolerance: float = 3.5) -> str:
 
 
 def available() -> bool:
-    """Whether Tesseract is installed, so the caller can skip this tier."""
+    """Whether a scan reader is installed, so the caller can skip this tier."""
     import shutil
 
-    return shutil.which(settings.tesseract_cmd) is not None
+    if shutil.which(settings.tesseract_cmd) is not None:
+        return True
+    if settings.ocr_scan_engine == "paddle":
+        from app.services.ocr import paddle_words
+
+        return paddle_words.available()
+    return False
+
+
+def engine() -> str:
+    """The engine that will read the next scan's words."""
+    if settings.ocr_scan_engine == "paddle":
+        from app.services.ocr import paddle_words
+
+        if paddle_words.available():
+            return f"paddle:PP-OCRv6_{settings.ocr_paddle_model}"
+    return "tesseract"
 
 
 def describe() -> Dict[str, object]:
     """What this tier is configured to do - for diagnostics."""
     return {
         "available": available(),
+        "engine": engine(),
         "dpi": RENDER_DPI,
         "psm": _PSM,
         "min_word_confidence": MIN_WORD_CONFIDENCE,

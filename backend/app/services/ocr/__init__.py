@@ -772,8 +772,12 @@ def _process_document(document_id: str, file_bytes: bytes, content_type: str, do
             # argument: a misread digit shows up as a total that does not
             # reconcile, so a reading we keep is one the invoice itself agrees
             # with. Anything less goes to the AI exactly as before.
+            # "Not digital", not just "scanned": a bill whose words are drawn as
+            # outlines has no text layer and no page-sized picture either, and
+            # is read from its rendered page just the same. Three of the four
+            # textless bills in the corpus are such, and two read in full.
             if settings.ocr_tesseract_tables and (
-                content_type.startswith("image/") or is_scanned_pdf(file_bytes)
+                content_type.startswith("image/") or not is_digital_pdf(file_bytes)
             ):
                 from app.services.ocr.invoice_parser import parse_scanned_invoice
 

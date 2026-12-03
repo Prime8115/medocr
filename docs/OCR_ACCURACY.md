@@ -83,6 +83,33 @@ The current report contains 134 annotation work items, including unresolved
 comparisons and incomplete row labels. This is not a count of faulty
 invoices. Keep the detailed work queue private alongside the invoices.
 
+## Scans read without the AI (optional)
+
+With `OCR_TESSERACT_TABLES=true`, a PDF that is not digital (a scan, or a bill
+whose words are drawn as outlines) or a photo is first read locally: OCR gives
+positioned words, the digital reader's column rebuilder makes the table, and
+the reading is kept only if its lines add up to the bill's total. Otherwise
+the AI reads it as before.
+
+`OCR_SCAN_ENGINE` picks the OCR: `tesseract` (default) or `paddle`, PaddleOCR's
+PP-OCRv6 (`pip install -r backend/requirements-paddle.txt`, about 1 GB;
+`OCR_PADDLE_MODEL` = `tiny` | `small` | `medium`). Trial of December 2026 on
+24 bills - the corpus's 4 textless bills and 20 pinned digital bills rendered
+as degraded office scans - through the real reader and its gate:
+
+| Engine | Kept, no AI call | Every line right | Header values right | Seconds a page |
+|---|---|---|---|---|
+| Tesseract | 1 | 3 | 15% | ~3 |
+| PP-OCRv6 tiny | 5 | 10 | 64% | ~5.5 |
+| PP-OCRv6 small | 5 | 9 | 66% | ~14 |
+| PP-OCRv6 medium | 5 | 10 | 63% | ~37 |
+
+No engine had a misreading kept: every reading with a wrong line or total
+failed the gate. Most bills not kept were read in part; the remaining gap is
+the table rebuilder on OCR words, not the OCR. Timings are a 16-core laptop
+CPU; paddlepaddle 3.2.2 is pinned because 3.3's CPU acceleration fails on
+these models.
+
 ## Next work needed to establish measured reliability
 
 1. Have a reviewer confirm every critical field on every corpus row,

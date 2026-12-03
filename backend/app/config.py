@@ -102,6 +102,16 @@ class Settings(BaseSettings):
     # a pharmacist waiting at a counter should not pay that for a fallback.
     # Turn on to evaluate: OCR_TESSERACT_TABLES=true
     ocr_tesseract_tables: bool = False
+    # Which OCR reads a scan's words for that table reader and the cross-read:
+    # "tesseract", or "paddle" for PaddleOCR's PP-OCRv6 (services/ocr/
+    # paddle_words.py; needs requirements-paddle.txt, ~1 GB). On a 24-bill
+    # trial PP-OCRv6 let 5 scans skip the AI against Tesseract's 1, and read
+    # header values right 64% of the time against 15%, at ~5.5 s a page
+    # against ~3. Falls back to Tesseract when Paddle is not installed.
+    ocr_scan_engine: str = "tesseract"
+    # PP-OCRv6 size: "tiny" (fastest; as accurate as medium in the trial),
+    # "small" or "medium".
+    ocr_paddle_model: str = "tiny"
     # Read every scan a second time with Tesseract and compare it with the
     # AI's reading, field by field (services/ocr/cross_read.py). A checker,
     # not a reader - on wherever Tesseract is installed.

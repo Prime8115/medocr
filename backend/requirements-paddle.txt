@@ -1,0 +1,7 @@
+# Optional: PaddleOCR PP-OCRv6 as the scan reader (OCR_SCAN_ENGINE=paddle).
+# About 1 GB. Install on top of requirements.txt:
+#     pip install -r requirements-paddle.txt
+# paddlepaddle 3.2.2 is pinned: 3.3's CPU acceleration fails on these models.
+# The models (~10 MB for tiny) download on first use to ~/.paddlex.
+paddlepaddle==3.2.2
+paddleocr==3.8.0
