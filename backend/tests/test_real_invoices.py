@@ -206,8 +206,46 @@ def test_parser_returns_hints_for_the_pipeline():
 _BUDGET_SECONDS = {1: 3.0, 2: 3.0, 3: 4.0, 33: 8.0}
 
 
+# The reference bill and how long it takes, warm, on the machine the budgets
+# above were set on.
+_REFERENCE = ("ABBOTT HEALTHCARE PRIVATE LIMITED.pdf", 0.6)
+
+
+@pytest.fixture(scope="module")
+def _machine_speed():
+    """How much slower this machine runs right now than the one the budgets
+    were set on - never less than 1. Call it just before timing a bill.
+
+    The first reading in a process also loads the PDF and image libraries
+    (about 2s), which a running server pays once at start-up; and a laptop
+    on battery or running hot read Zydus in 6.4s, 8.4s and 9.5s within one
+    hour. Both failed the budgets with nothing wrong. The reference bill is
+    read first (paying the start-up) and timed right before each bill, so
+    the budget follows the machine as it is at that moment; a bill reading
+    slower than its share of the reference - the regression these guard -
+    still fails.
+    """
+    import time
+
+    name, expected = _REFERENCE
+    path = HERE / name
+    if not path.exists():
+        return lambda: 1.0
+    data = path.read_bytes()
+    process_document("warm", data, "application/pdf", doc_type="invoice")
+
+    def speed() -> float:
+        timings = []
+        for _ in range(2):
+            started = time.perf_counter()
+            process_document("warm", data, "application/pdf", doc_type="invoice")
+            timings.append(time.perf_counter() - started)
+        return max(1.0, min(timings) / expected)
+    return speed
+
+
 @pytest.mark.parametrize("case", CASES, ids=_ids(CASES))
-def test_extraction_is_fast_enough_to_wait_for(case):
+def test_extraction_is_fast_enough_to_wait_for(case, _machine_speed):
     """Extraction must feel immediate, including for a triplicate invoice.
 
     The slow part was never the table parsing (well under a second); it was
@@ -223,6 +261,11 @@ def test_extraction_is_fast_enough_to_wait_for(case):
         # regression this guards (re-reading every page: 11s -> 33s) still
         # fails by a wide margin at three times the budget.
         budget *= 3
+    else:
+        # A laptop's speed also changes WHILE a bill is read; half again
+        # absorbs that, and the 3x regression still fails by double.
+        budget *= 1.5
+    budget *= _machine_speed()
 
     started = time.perf_counter()
     process_document("perf", data, "application/pdf", doc_type="invoice")

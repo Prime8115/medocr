@@ -49,6 +49,10 @@ from app.services.ocr.pdf_utils import (
 __all__ = ["process_document", "get_provider", "OCRError"]
 
 log = logging.getLogger(__name__)
+# pdfminer logs every object it parses at DEBUG: with the app's logging at
+# DEBUG, Zydus's 33 pages took 24s to read instead of 8s. Its own warnings
+# still come through.
+logging.getLogger("pdfminer").setLevel(logging.WARNING)
 
 TYPE_UNSURE_WARNING = (
     "We could not tell whether this is an invoice or a prescription, so it was read as an "
