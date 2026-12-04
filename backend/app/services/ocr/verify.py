@@ -312,7 +312,8 @@ def _check_head_totals(c: _Checks, fields: dict, items: List[dict]) -> None:
              describe=lambda h: h.upper())
 
 
-def _check_rates_give_the_tax(c: _Checks, fields: dict, items: List[dict], combined: bool = False) -> None:
+def _check_rates_give_the_tax(c: _Checks, fields: dict, items: List[dict], combined: bool = False,
+                              charges: Optional[List[dict]] = None) -> None:
     """The lines' GST rates, applied to their taxable values, give the tax the
     bill states.
 
@@ -333,6 +334,14 @@ def _check_rates_give_the_tax(c: _Checks, fields: dict, items: List[dict], combi
         printed = [v for v in (_n(invoice.get(f"total_{h}_amount")) for h in heads) if v is not None]
         tax = sum(printed) if printed else None
     line_sum = sum(a for a in amounts if a is not None)
+    # Taxable charges the bill prints with their own rate and tax (freight,
+    # packing - read_rate_groups) are in its taxable value and tax but on no
+    # line: Soham ERP's 520.00 at 28% is 145.60 of its 3,656.93. Taken out,
+    # where the taxable value less them is what the lines add up to.
+    if charges and taxable is not None and tax is not None:
+        charged = sum(ch["taxable"] for ch in charges)
+        if abs(taxable - charged - line_sum) <= max(0.05, 0.0005 * line_sum):
+            taxable, tax = taxable - charged, tax - sum(ch["tax"] for ch in charges)
     if (not items or not tax or not taxable or line_sum <= 0
             or any(a is None for a in amounts) or any(r is None for r in rates)):
         c.add("rates_give_tax", label, "skipped")
@@ -345,6 +354,13 @@ def _check_rates_give_the_tax(c: _Checks, fields: dict, items: List[dict], combi
     for i, it in enumerate(items):
         pct, qty = _n(it.get("discount_percent")), _n(it.get("quantity"))
         prices = [_n(it.get(k)) for k in ("rate", "pts", "ptr")]
+        # A rate that is a printed trade price already less this discount (Soham
+        # ERP: PTR 25.00 less 1% is its Net Rate 24.75) makes quantity x rate
+        # the amount AFTER the discount, not before it.
+        trade = [p for p in prices[1:] if p]
+        if pct and 0 < pct < 100 and prices[0] and any(
+                abs(prices[0] - p * (1 - pct / 100.0)) <= 0.011 for p in trade):
+            prices = prices[1:]
         before = qty and any(p and abs(qty * p - amounts[i]) <= max(0.05, 0.001 * amounts[i]) for p in prices)
         if pct and 0 < pct < 100 and before:
             amounts[i] = amounts[i] * (1 - pct / 100.0)
@@ -384,6 +400,36 @@ def _check_rates_give_the_tax(c: _Checks, fields: dict, items: List[dict], combi
               f"The lines' rates give tax of {expected:.2f}, but the bill states {tax:.2f} - "
               "a line's GST rate may be misread.",
               [f"line_items[{i}].gst_percent" for i in range(len(items))] + ["invoice.total_gst_amount"])
+
+
+def _check_rate_groups(c: _Checks, items: List[dict], report: dict) -> None:
+    """Where the bill prints its lines in GST rate groups, each group's lines
+    add up to its subtotal, its tax is its rate applied, and no line shows
+    another rate. Checked against the lines as they stand, so a reviewer's
+    edit is checked too."""
+    from app.services.ocr.invoice_checks import _group_tax_agrees, match_rate_groups
+
+    label = "Each GST group's lines give its subtotal and tax"
+    groups = (report.get("rate_groups") or {}).get("groups") or []
+    matched = match_rate_groups(items, groups) if groups and items else None
+    if matched is None:
+        c.add("rate_groups", label, "skipped")
+        return
+    bad, fields = [], []
+    for n, (group, lines) in enumerate(zip(groups, matched), start=1):
+        if not _group_tax_agrees(group, len(lines)):
+            bad.append(f"group {n}: {group['rate']:g}% of {group['taxable']:.2f} is not the "
+                       f"{group['tax']:.2f} the bill prints")
+            fields += [f"line_items[{i}].gst_percent" for i in lines]
+        for i in lines:
+            rate = _n(items[i].get("gst_percent"))
+            if rate is not None and abs(rate - group["rate"]) > 0.001:
+                bad.append(f"line {i + 1} shows {rate:g}% in the {group['rate']:g}% group")
+                fields.append(f"line_items[{i}].gst_percent")
+    if bad:
+        c.add("rate_groups", label, "fail", "; ".join(bad[:4]) + ".", fields)
+    else:
+        c.add("rate_groups", label, "pass", f"{len(matched)} group(s) checked.")
 
 
 def _check_cross_foot(c: _Checks, fields: dict, report: dict) -> None:
@@ -763,7 +809,9 @@ def verify_invoice(fields: dict, report: dict, today: Optional[_dt.date] = None,
     _check_line_discount(c, items)
     _check_price_ladder(c, items)
     _check_gst_rates(c, items)
-    _check_rates_give_the_tax(c, fields, items, combined=bool(report.get("sgst_utgst_combined")))
+    _check_rates_give_the_tax(c, fields, items, combined=bool(report.get("sgst_utgst_combined")),
+                              charges=(report.get("rate_groups") or {}).get("charges"))
+    _check_rate_groups(c, items, report)
     _check_dates(c, fields, items, today,
                  goods_coming_back=report.get("document_kind") in ("credit_note", "return"))
     _check_hsn(c, items)

@@ -1361,3 +1361,87 @@ def complete_from_the_bill(fields: dict) -> List[str]:
             invoice["total_gst_amount"] = _leaf(_fmt(sum(known)))
             filled.append("invoice.total_gst_amount")
     return filled
+
+
+# --- GST rate groups -----------------------------------------------------------
+# Some bills print no rate on their lines. They group the lines by rate and print
+# each group's subtotal with its rate and tax above it - Soham ERP's
+# "Taxable Amount : 386.10   IGST % : 12.00 46.33" - and the bill's charges
+# (freight, packing) the same way: "Total of Taxable Charges : 520.00 IGST % :
+# 28.00 145.60".
+_TAX_HEAD_PAIR = r"(?:IGST|CGST|SGST|UTGST|GST)\s*%\s*:?\s*\d{1,2}(?:\.\d+)?\s+\d[\d,]*\.\d{2}"
+_RATE_GROUP_ROW = re.compile(
+    r"^[ \t]*(?P<kind>Taxable\s+Amount|Total\s+of\s+Taxable\s+Charges)\s*:?\s*(?P<taxable>\d[\d,]*\.\d{2})"
+    rf"\s+(?P<heads>{_TAX_HEAD_PAIR}(?:\s+{_TAX_HEAD_PAIR})*)[ \t]*$", re.I | re.M)
+_HEAD_FIGURES = re.compile(r"(IGST|CGST|SGST|UTGST|GST)\s*%\s*:?\s*(\d{1,2}(?:\.\d+)?)\s+(\d[\d,]*\.\d{2})", re.I)
+
+
+def read_rate_groups(text: Optional[str]) -> Optional[dict]:
+    """The rate groups and taxable charges a bill prints, in page order:
+    {"groups": [{"taxable", "rate", "tax"}], "charges": [...]}. None when it
+    prints none. A rate split across heads (CGST + SGST) is their sum."""
+    groups, charges = [], []
+    for m in _RATE_GROUP_ROW.finditer(text or ""):
+        heads = _HEAD_FIGURES.findall(m.group("heads"))
+        entry = {"taxable": round(float(m.group("taxable").replace(",", "")), 2),
+                 "rate": round(sum(float(r) for _, r, _ in heads), 2),
+                 "tax": round(sum(float(t.replace(",", "")) for _, _, t in heads), 2)}
+        (charges if m.group("kind").lower().startswith("total") else groups).append(entry)
+    if not groups:
+        return None
+    return {"groups": groups, "charges": charges}
+
+
+def _group_tax_agrees(group: dict, lines: int) -> bool:
+    expected = group["taxable"] * group["rate"] / 100.0
+    return abs(expected - group["tax"]) <= 0.01 * max(lines, 1) + 0.015
+
+
+def match_rate_groups(items: List[dict], groups: List[dict]) -> Optional[List[List[int]]]:
+    """Each group's lines: the next lines in order whose amounts add up to the
+    group's taxable amount, to the paisa. None unless every line falls in a
+    group that way - a reading that does not fit is not given rates from it.
+    Groups after the last line are a repeated printed copy's, and ignored."""
+    at, out = 0, []
+    for group in groups:
+        if at >= len(items):
+            break
+        start, total = at, 0.0
+        while at < len(items):
+            amount = _num(items[at].get("amount"))
+            if amount is None:
+                return None
+            total += amount
+            at += 1
+            if total >= group["taxable"] - 0.015:
+                break
+        if abs(total - group["taxable"]) > 0.015:
+            return None
+        out.append(list(range(start, at)))
+    return out if out and at == len(items) else None
+
+
+def rates_from_rate_groups(fields: dict, text: Optional[str]) -> Optional[dict]:
+    """Give each line the GST rate of the printed group it falls in, where the
+    bill prints rates only on its group rows (read_rate_groups). Only when every
+    line falls in a group by its amounts, the group's tax is its rate applied,
+    and the line shows no rate of its own. Returns what was read, for the
+    rate_groups check; None when the bill prints no groups."""
+    found = read_rate_groups(text)
+    if not found:
+        return None
+    items = [i for i in fields.get("line_items") or [] if isinstance(i, dict)]
+    matched = match_rate_groups(items, found["groups"])
+    found["matched"] = matched is not None
+    if matched is None:
+        return found
+    filled = 0
+    for group, lines in zip(found["groups"], matched):
+        if not _group_tax_agrees(group, len(lines)):
+            continue
+        for i in lines:
+            if _num(items[i].get("gst_percent")) is None:
+                items[i]["gst_percent"] = _leaf(f"{group['rate']:.2f}", 0.95)
+                filled += 1
+    found["filled"] = filled
+    return found

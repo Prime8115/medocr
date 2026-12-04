@@ -295,6 +295,9 @@ class ExtractionMeta(BaseModel):
     # Printed GST slab rows, retained alongside their summed totals so the
     # reviewer can inspect each division of a supplier's footer table.
     slab_summary: Optional[dict] = None
+    # GST rate groups the bill prints instead of a rate per line, and its
+    # taxable charges (invoice_checks.read_rate_groups).
+    rate_groups: Optional[dict] = None
     # The total the bill spells out in words, which on an Indian tax invoice is
     # the controlling figure. Shown beside the total so the reviewer can see
     # both: Abbott's figures build to 144,144.00 while its words say 144,068.00.

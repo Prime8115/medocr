@@ -326,7 +326,7 @@ def _extract_chunked(provider, file_bytes, content_type, doc_type, on_progress=N
 _NEW_CHECKS = frozenset({
     "cross_foot", "head_totals", "line_tax", "line_net", "line_discount",
     "price_ladder", "gst_rates", "dates", "hsn", "supplier_pan", "printed_not_read", "irn",
-    "rates_give_tax",
+    "rates_give_tax", "rate_groups",
 }) | frozenset({"cross_read", "ai_review", "document_kind"})
 
 
@@ -441,6 +441,13 @@ def _finalize(resolved_type, fields, pipeline, pages, failed_pages=0, hints=None
         free = mark_free_supplies(fields.get("line_items") or [])
         if free:
             integrity["free_supply_lines"] = free
+        # Lines that print no GST rate take their printed rate group's
+        # (Soham ERP's "Taxable Amount : 386.10  IGST % : 12.00 46.33").
+        from app.services.ocr.invoice_checks import rates_from_rate_groups
+
+        rate_groups = rates_from_rate_groups(fields, hints.get("document_text") or hints.get("party_text"))
+        if rate_groups:
+            integrity["rate_groups"] = rate_groups
         # Decide which printed price column the bill was actually charged on,
         # before the arithmetic check runs against it.
         columns = {k[len("column:"):]: v for k, v in (hints.get("price_labels") or {}).items()
