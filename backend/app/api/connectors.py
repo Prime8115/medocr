@@ -243,11 +243,12 @@ def test_connector(connector_id: str, db: Session = Depends(get_db), user: User 
 def connector_deliveries(
     connector_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ):
-    _get_owned(connector_id, db, user)  # tenancy check
-    return (
+    connector = _get_owned(connector_id, db, user)  # tenancy check
+    rows = (
         db.query(PushDelivery)
         .filter(PushDelivery.connector_id == connector_id)
         .order_by(PushDelivery.created_at.desc())
         .limit(100)
         .all()
     )
+    return [DeliveryOut.model_validate(r).plain(connector.type) for r in rows]
