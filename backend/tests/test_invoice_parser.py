@@ -221,3 +221,26 @@ def test_copy_label_reads_the_marker():
     assert ip._copy_label("TAX INVOICE\nDuplicate for Transporter") == "duplicate"
     assert ip._copy_label("TAX INVOICE\nTriplicate for Supplier") == "triplicate"
     assert ip._copy_label("TAX INVOICE\nsome pharmacy") is None
+
+
+def test_an_amount_printed_into_the_name_cell_is_not_part_of_the_name():
+    """Soham ERP: "585990.90 PERACETAMOL 0" (running total, no B/F label) and
+    "386.10 PERACETAMOL 12" (the line's own amount) in the name column."""
+    headings = [
+        "Sr.", "Company", "Product Description", "Pack", "HSN", "MRP", "Batch No.", "Exp",
+        "Packing No Qty Qty Disc.", "P.T.R. BOX Net Rate", "GST %", "Taxable Amt. Amount",
+    ]
+    cols = ip._map_columns(headings)
+
+    def name(desc, qty="15", rates="26.00 25.74 25.74", amount="386.10 386.10"):
+        row = ["3", "MAKER", desc, "1X10 STRIP", "30049099", "30.00", "PK12", "03-27",
+               qty, rates, "12", amount]
+        return ip._build_item(row, cols, headings, [])["description"]["value"]
+
+    assert name("585990.90\nPERACETAMOL 0") == "PERACETAMOL 0"
+    assert name("386.10 PERACETAMOL 12") == "PERACETAMOL 12"
+    assert name("5,85,990.90 PERACETAMOL 0") == "PERACETAMOL 0"
+    # Figures that belong to a name stay.
+    assert name("12.50 MG GLIMEPIRIDE TAB") == "12.50 MG GLIMEPIRIDE TAB"
+    assert name("PERACETAMOL 650.00") == "PERACETAMOL 650.00"
+    assert name("DOLO 650 TAB") == "DOLO 650 TAB"

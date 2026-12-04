@@ -1323,6 +1323,8 @@ def _split_price_and_quantity(heading, value: str) -> Dict[str, str]:
 _FULL_SLABS = {0.25, 1.0, 3.0, 5.0, 12.0, 18.0, 28.0, 40.0}
 _CARRIED_FORWARD = re.compile(r"\b(balance\s*[bc]\s*/?\s*f|brought\s*forward|carried\s*forward)\b", re.I)
 _MONEY_TOKEN = re.compile(r"(?:^|\s)(?:\d[\d,]*\.\d{2}|\.\d{2})(?:\s|$)")
+# An amount of 100.00 or more ahead of a name's first letter (see _build_item).
+_LEADING_AMOUNT = re.compile(r"^(?:\d{1,3}(?:,\d{2,3})+|\d{3,})\.\d{2}\s+(?=[A-Za-z])")
 _NOT_A_PRODUCT = re.compile(
     r"(\brupees\b|\bpaisa\b|\bonly\s*$|terms\s*(and|&)\s*conditions|\ba\s*/\s*c\b|\bifsc\b|"
     r"\bgstin\s*:|\bpan\s*no\b|\bstate\s*code\b|\bcredit\s*note\b|\bdebit\s*note\b|\bvalue\s*:|"
@@ -1534,6 +1536,12 @@ def _build_item(row, cols: dict, header_row, gst_cols: List[int],
         if at is not None and (at == len(words) - 1 or len(words) - at > 3):
             code, words = words[at], words[:at]
         desc = " ".join(words)
+    # A money figure from the amount column printed into the name's cell: Soham
+    # ERP's bills read "585990.90 PERACETAMOL 0" (the running total of the lines
+    # above, with no "B/F" label) and "386.10 PERACETAMOL 12" (the line's own
+    # amount). A name never starts with an amount in paise of 100 or more, so
+    # one ahead of the words goes; a dose such as "12.50 MG" stays.
+    desc = _LEADING_AMOUNT.sub("", desc, count=1)
     if not desc or len(desc) < 2:
         return None
 
