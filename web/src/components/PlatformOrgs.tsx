@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Building2, Plus } from 'lucide-react';
 
 import { changeOrg, createOrg, listOrgs, listPlans, reason, type OrgSummary, type Plan } from '../api/org';
+import { listPartners, type PlatformPartner } from '../api/partner';
 
 /**
  * MediScan's platform admin: every organisation, its plan, usage and status
@@ -10,6 +11,7 @@ import { changeOrg, createOrg, listOrgs, listPlans, reason, type OrgSummary, typ
 export default function PlatformOrgs() {
   const [orgs, setOrgs] = useState<OrgSummary[]>([]);
   const [plans, setPlans] = useState<Record<string, Plan>>({});
+  const [partners, setPartners] = useState<PlatformPartner[]>([]);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ name: '', plan: 'solo', valid_until: '', workspace_name: '', admin_email: '', admin_password: '' });
@@ -17,6 +19,7 @@ export default function PlatformOrgs() {
   const load = useCallback(async () => {
     setOrgs(await listOrgs());
     setPlans(await listPlans());
+    setPartners(await listPartners());
   }, []);
 
   useEffect(() => {
@@ -76,7 +79,7 @@ export default function PlatformOrgs() {
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
           <thead>
             <tr className="text-muted" style={{ textAlign: 'left', fontSize: 12, textTransform: 'uppercase' }}>
-              <th style={{ padding: '8px 20px' }}>Organization</th><th>Plan</th><th>Users</th><th>Workspaces</th><th>Valid until</th><th>Status</th>
+              <th style={{ padding: '8px 20px' }}>Organization</th><th>Plan</th><th>Users</th><th>Workspaces</th><th>Valid until</th><th>ERP partner</th><th>Status</th>
             </tr>
           </thead>
           <tbody>
@@ -103,6 +106,14 @@ export default function PlatformOrgs() {
                       }
                     }} />
                   {o.expired && <div style={{ color: 'var(--danger)', fontSize: 12 }}>Expired</div>}
+                </td>
+                <td>
+                  <select className="field-input" aria-label={`Partner of ${o.name}`} value={o.partner_id ?? ''}
+                    onChange={(e) => run(() => changeOrg(o.id, { partner_id: e.target.value }),
+                      e.target.value ? `${o.name} is now a client of ${partners.find((p) => p.id === e.target.value)?.name}.` : `${o.name} is now a direct client.`)}>
+                    <option value="">Direct</option>
+                    {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
                 </td>
                 <td>
                   <button className={o.is_active ? 'btn-secondary' : 'btn-primary'}

@@ -13,6 +13,9 @@ Every delivery — webhook body, exported JSON file, or agent payload — has th
   "event": "document.approved",
   "document_id": "doc_ab12cd34ef56",
   "shop_id": "…",
+  "org_id": "…",                       // the client organisation
+  "partner_id": null,                  // the ERP partner the client came through, if any
+  "workspace": { "id": "…", "name": "Krush Pharma", "erp_ref": "SOHAM-0042" },
   "doc_type": "prescription",          // or "invoice"
   "overall_confidence": 0.91,
   "schema_version": "1.0",
@@ -21,6 +24,12 @@ Every delivery — webhook body, exported JSON file, or agent payload — has th
             "pipeline": "gemini", "warnings": ["prescriber.registration_no"] }
 }
 ```
+
+`org_id`, `partner_id` and `workspace` say whose bill it is. `workspace.id`
+equals `shop_id`; `workspace.erp_ref` is the ERP's own ID for that client
+workspace, set by the ERP partner ([PARTNER_TIER.md](PARTNER_TIER.md)), and is
+`null` when none is set. They were added within v1.0: receivers that ignore
+unknown fields are unaffected.
 
 Each leaf field in `data` is `{ "value": <string|null>, "confidence": <0..1> }`.
 Normalized companions may appear (e.g. `strength.normalized = {amount, unit}`,

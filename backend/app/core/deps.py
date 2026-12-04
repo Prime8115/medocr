@@ -93,3 +93,16 @@ def require_platform_admin(user: CurrentUser = Depends(get_current_user)) -> Cur
     if not user.is_platform_admin:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Platform admin access required")
     return user
+
+
+def require_partner_admin(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The user and the ERP partner they administer, when it is active."""
+    from app.models.partner import Partner
+
+    partner = db.get(Partner, user.partner_id) if user.partner_id else None
+    if partner is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Partner admin access required")
+    if not partner.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="This partner account is inactive. Contact MediScan support.")
+    return user, partner

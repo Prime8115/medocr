@@ -35,6 +35,7 @@ def build_push_payload(document: Document, config: Optional[dict] = None) -> dic
         "data": payload.get("fields", {}),
         "meta": payload.get("meta", {}),
     }
+    out.update(_tenant(document))
 
     if config and (config.get("profile") or config.get("columns")):
         # Imported here to keep the payload contract free of a mapping import
@@ -49,3 +50,27 @@ def build_push_payload(document: Document, config: Optional[dict] = None) -> dic
             ]
             out["row_columns"] = [c["header"] for c in columns]
     return out
+
+
+def _tenant(document: Document) -> dict:
+    """Whose bill this is, for an ERP serving many clients: the workspace
+    (with the ERP's own ID for it), its organisation and its ERP partner.
+    Added fields only - the v1 contract is unchanged."""
+    from sqlalchemy.orm import object_session
+    from sqlalchemy.orm.exc import UnmappedInstanceError
+
+    from app.models.shop import Shop
+
+    try:
+        session = object_session(document)
+    except UnmappedInstanceError:      # a stand-in document, not a database row
+        return {}
+    shop = session.get(Shop, document.shop_id) if session is not None else None
+    if shop is None:
+        return {}
+    org = shop.organization
+    return {
+        "org_id": shop.org_id,
+        "partner_id": org.partner_id if org is not None else None,
+        "workspace": {"id": shop.id, "name": shop.name, "erp_ref": shop.erp_ref},
+    }

@@ -18,5 +18,8 @@ class User(Base, TimestampMixin):
     role = Column(String(32), default="staff", nullable=False)  # "owner" | "staff"
     is_active = Column(Boolean, default=True, nullable=False)
     is_platform_admin = Column(Boolean, default=False, nullable=False)
+    # Admin of an ERP partner's client list (models/partner.py), on top of
+    # this user's own organisation and workspaces.
+    partner_id = Column(String(32), ForeignKey("partners.id"), nullable=True, index=True)
 
     shop = relationship("Shop", back_populates="users")

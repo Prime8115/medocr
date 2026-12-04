@@ -25,6 +25,9 @@ export interface OrgSummary {
   is_admin?: boolean;
   admin_email?: string | null;
   created_at?: string | null;
+  /** The ERP partner this organisation is a client of, if any. */
+  partner_id?: string | null;
+  partner_name?: string | null;
 }
 
 export type OrgRole = 'owner' | 'staff';
@@ -95,7 +98,7 @@ export async function createOrg(body: {
   return (await api.post('/v1/platform/orgs', body)).data as OrgSummary;
 }
 
-export async function changeOrg(id: string, body: { plan?: string; valid_until?: string | null; clear_valid_until?: boolean; is_active?: boolean }): Promise<OrgSummary> {
+export async function changeOrg(id: string, body: { plan?: string; valid_until?: string | null; clear_valid_until?: boolean; is_active?: boolean; partner_id?: string }): Promise<OrgSummary> {
   return (await api.patch(`/v1/platform/orgs/${id}`, body)).data as OrgSummary;
 }
 

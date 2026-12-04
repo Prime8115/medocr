@@ -38,7 +38,7 @@ def verify_mediscan(secret: str, raw_body: bytes, header: str) -> bool:
     return hmac.compare_digest(expected, header or "")
 ```
 
-For a FastAPI receiver, read `await request.body()` before JSON parsing and verify the signature against those bytes. Use the `document_id` from the parsed body as an idempotency key **after** signature verification. The endpoint should be scoped to the intended shop/tenant and should not trust a caller-supplied `shop_id` alone as authentication.
+For a FastAPI receiver, read `await request.body()` before JSON parsing and verify the signature against those bytes. Use the `document_id` from the parsed body as an idempotency key **after** signature verification. The endpoint should be scoped to the intended shop/tenant and should not trust a caller-supplied `shop_id` alone as authentication. An ERP partner serving many clients from one receiver routes each bill by `workspace.erp_ref` (or by the `{erp_ref}` in its receiver URL) after checking the signature; see [PARTNER_TIER.md](PARTNER_TIER.md).
 
 ## MediScan setup and operation
 

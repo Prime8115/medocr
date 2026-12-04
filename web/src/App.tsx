@@ -1,5 +1,5 @@
 import { BrowserRouter as Router, Routes, Route, NavLink, Navigate } from 'react-router-dom';
-import { Settings as SettingsIcon, FileText, LogOut, Boxes, Truck, Flag, Building2, Users, BarChart3, Activity } from 'lucide-react';
+import { Settings as SettingsIcon, FileText, LogOut, Boxes, Truck, Flag, Building2, Users, BarChart3, Activity, Handshake } from 'lucide-react';
 import './index.css';
 
 import ReviewQueue from './components/ReviewQueue';
@@ -11,6 +11,8 @@ import Login from './components/Login';
 import ProblemReports from './components/ProblemReports';
 import Organization from './components/Organization';
 import PlatformOrgs from './components/PlatformOrgs';
+import PlatformPartners from './components/PlatformPartners';
+import PartnerConsole from './components/PartnerConsole';
 import { ClientAnalytics, OrgAnalytics, PlatformAnalytics } from './components/Analytics';
 import WorkspaceSwitcher from './components/WorkspaceSwitcher';
 import { AuthProvider, useAuth } from './auth/AuthContext';
@@ -58,6 +60,11 @@ function Shell() {
             <Users size={18} /> Organization
           </div>
         </NavLink>
+        {user?.partner_id && <NavLink to="/partner" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <Handshake size={18} /> {user.partner_name ?? 'Partner'} clients
+          </div>
+        </NavLink>}
         {user?.is_platform_admin && <NavLink to="/admin/analytics" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <Activity size={18} /> Platform analytics
@@ -66,6 +73,11 @@ function Shell() {
         {user?.is_platform_admin && <NavLink to="/admin/orgs" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <Building2 size={18} /> Organizations
+          </div>
+        </NavLink>}
+        {user?.is_platform_admin && <NavLink to="/admin/partners" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <Handshake size={18} /> ERP partners
           </div>
         </NavLink>}
         {user?.is_platform_admin && <NavLink to="/admin/reports" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
@@ -97,6 +109,8 @@ function Shell() {
           <Route path="/admin/analytics" element={user?.is_platform_admin ? <PlatformAnalytics /> : <Navigate to="/queue" replace />} />
           <Route path="/admin/analytics/:clientId" element={user?.is_platform_admin ? <ClientAnalytics /> : <Navigate to="/queue" replace />} />
           <Route path="/admin/orgs" element={user?.is_platform_admin ? <PlatformOrgs /> : <Navigate to="/queue" replace />} />
+          <Route path="/partner" element={user?.partner_id ? <PartnerConsole /> : <Navigate to="/queue" replace />} />
+          <Route path="/admin/partners" element={user?.is_platform_admin ? <PlatformPartners /> : <Navigate to="/queue" replace />} />
           <Route path="/admin/reports" element={user?.is_platform_admin ? <ProblemReports /> : <Navigate to="/queue" replace />} />
           <Route path="*" element={<Navigate to="/queue" replace />} />
         </Routes>
