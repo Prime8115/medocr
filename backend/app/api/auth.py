@@ -72,13 +72,17 @@ def me(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     they may open."""
     from app.services import licensing
 
+    from app.models.partner import Partner
+
     org = db.get(Organization, user.org_id) if user.org_id else None
+    partner = db.get(Partner, user.partner_id) if user.partner_id else None
     spaces = licensing.accessible_workspaces(db, user)
     current = next((s for s in spaces if s.id == user.shop_id), None) or db.get(Shop, user.shop_id)
     return UserOut(id=user.id, email=user.email, role=user.role, shop_id=user.shop_id,
                    is_platform_admin=bool(user.is_platform_admin), org_id=user.org_id,
                    org_name=org.name if org else None, workspace_name=current.name if current else None,
-                   workspaces=[{"id": s.id, "name": s.name} for s in spaces])
+                   workspaces=[{"id": s.id, "name": s.name} for s in spaces],
+                   partner_id=partner.id if partner else None, partner_name=partner.name if partner else None)
 
 
 class WorkspaceSwitch(BaseModel):

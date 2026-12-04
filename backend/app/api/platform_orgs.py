@@ -5,17 +5,16 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.deps import require_platform_admin
-from app.core.security import hash_password
 from app.database import get_db
 from app.models.audit_log import AuditLog
 from app.models.organization import Organization
 from app.models.shop import Shop
 from app.models.user import User
-from app.services import licensing
+from app.models.partner import Partner
+from app.services import licensing, partners
 from app.services.licensing import ADMIN
 
 router = APIRouter()
@@ -28,6 +27,7 @@ class NewOrg(BaseModel):
     workspace_name: Optional[str] = None
     admin_email: EmailStr
     admin_password: str = Field(min_length=8)
+    partner_id: Optional[str] = None
 
 
 class OrgChange(BaseModel):
@@ -35,6 +35,23 @@ class OrgChange(BaseModel):
     valid_until: Optional[date] = None
     clear_valid_until: bool = False
     is_active: Optional[bool] = None
+    # Move the client to an ERP partner, or "" to take it off its partner.
+    partner_id: Optional[str] = None
+
+
+def _partner_id(db: Session, partner_id: Optional[str]) -> Optional[str]:
+    if not partner_id:
+        return None
+    if db.get(Partner, partner_id) is None:
+        raise HTTPException(status_code=404, detail="Partner not found.")
+    return partner_id
+
+
+def _row(db: Session, org: Organization) -> dict:
+    row = licensing.summary(db, org)
+    row["partner_id"] = org.partner_id
+    row["partner_name"] = org.partner.name if org.partner else None
+    return row
 
 
 def _check_plan(plan: Optional[str]) -> None:
@@ -51,7 +68,7 @@ def plans(_: User = Depends(require_platform_admin)):
 def list_orgs(db: Session = Depends(get_db), _: User = Depends(require_platform_admin)):
     out = []
     for org in db.query(Organization).order_by(Organization.created_at.desc()).all():
-        row = licensing.summary(db, org)
+        row = _row(db, org)
         admin = db.query(User).filter(User.org_id == org.id, User.role == ADMIN).order_by(User.created_at).first()
         row["admin_email"] = admin.email if admin else None
         row["created_at"] = org.created_at.isoformat() if org.created_at else None
@@ -62,24 +79,15 @@ def list_orgs(db: Session = Depends(get_db), _: User = Depends(require_platform_
 @router.post("", status_code=201)
 def create_org(body: NewOrg, db: Session = Depends(get_db), me: User = Depends(require_platform_admin)):
     _check_plan(body.plan)
-    admin_email = str(body.admin_email).strip().lower()
-    if db.query(User).filter(func.lower(User.email) == admin_email).first():
-        raise HTTPException(status_code=400, detail="This email is already in use.")
-    org = Organization(name=body.name.strip(), plan=body.plan, valid_until=body.valid_until, is_active=True)
-    db.add(org)
-    db.flush()
-    shop = Shop(name=(body.workspace_name or body.name).strip(), org_id=org.id)
-    db.add(shop)
-    db.flush()
-    admin = User(email=admin_email, hashed_password=hash_password(body.admin_password), role=ADMIN,
-                 org_id=org.id, shop_id=shop.id, is_active=True)
-    db.add(admin)
-    db.flush()
-    licensing.set_workspaces(db, admin, [shop.id])
-    db.add(AuditLog(shop_id=shop.id, actor_id=me.id, action="platform.org_created", target=org.id,
-                    detail={"name": org.name, "plan": org.plan, "admin": admin_email}))
+    try:
+        org = partners.create_org(db, name=body.name, plan=body.plan, valid_until=body.valid_until,
+                                  workspace_name=body.workspace_name, admin_email=str(body.admin_email),
+                                  admin_password=body.admin_password, actor_id=me.id,
+                                  action="platform.org_created", partner_id=_partner_id(db, body.partner_id))
+    except partners.PartnerError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     db.commit()
-    return licensing.summary(db, org)
+    return _row(db, org)
 
 
 @router.patch("/{org_id}")
@@ -103,9 +111,13 @@ def change_org(org_id: str, body: OrgChange, db: Session = Depends(get_db),
     if body.is_active is not None and body.is_active != org.is_active:
         changed["is_active"] = body.is_active
         org.is_active = body.is_active
+    if body.partner_id is not None and (body.partner_id or None) != org.partner_id:
+        new_partner = _partner_id(db, body.partner_id)
+        changed["partner_id"] = [org.partner_id, new_partner]
+        org.partner_id = new_partner
     if changed:
         first = db.query(Shop).filter(Shop.org_id == org.id).first()
         db.add(AuditLog(shop_id=first.id if first else me.shop_id, actor_id=me.id, action="platform.org_changed",
                         target=org.id, detail=changed))
     db.commit()
-    return licensing.summary(db, org)
+    return _row(db, org)

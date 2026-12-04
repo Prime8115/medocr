@@ -11,6 +11,9 @@ export interface User {
   org_name?: string | null;
   workspace_name?: string | null;
   workspaces?: { id: string; name: string }[];
+  /** Set when the user administers an ERP partner (docs/PARTNER_TIER.md). */
+  partner_id?: string | null;
+  partner_name?: string | null;
 }
 
 /** Select another workspace in this browser session. */

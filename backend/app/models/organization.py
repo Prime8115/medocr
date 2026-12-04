@@ -21,8 +21,11 @@ class Organization(Base, TimestampMixin):
     plan = Column(String(32), nullable=False, default="solo")
     valid_until = Column(Date, nullable=True)        # none = no expiry
     is_active = Column(Boolean, nullable=False, default=True)
+    # The ERP partner that brought this client, if any (models/partner.py).
+    partner_id = Column(String(32), ForeignKey("partners.id"), nullable=True, index=True)
 
     workspaces = relationship("Shop", back_populates="organization")
+    partner = relationship("Partner", back_populates="organizations")
 
 
 class UserWorkspace(Base):

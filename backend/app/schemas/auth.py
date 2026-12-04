@@ -25,6 +25,9 @@ class UserOut(BaseModel):
     org_name: Optional[str] = None
     workspace_name: Optional[str] = None
     workspaces: List[dict] = []
+    # The ERP partner whose client list this user administers, if any.
+    partner_id: Optional[str] = None
+    partner_name: Optional[str] = None
 
     model_config = {"from_attributes": True}
 

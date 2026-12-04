@@ -287,6 +287,32 @@ def solo_report(db: Session, shop: Shop, p: Period) -> dict:
             "institutes": [{"id": shop.id, "name": shop.name, "stats": block.as_dict()}]}
 
 
+def partner_report(db: Session, partner, p: Period) -> dict:
+    """An ERP partner's clients: totals and one line per client. Counts only,
+    never a bill."""
+    from app.services.licensing import summary
+
+    orgs = db.query(Organization).filter(Organization.partner_id == partner.id).order_by(Organization.name).all()
+    shops = db.query(Shop).filter(Shop.org_id.in_([o.id for o in orgs])).all() if orgs else []
+    blocks = workspace_blocks(db, [s.id for s in shops], p) if shops else {}
+    by_org: Dict[str, List[Shop]] = defaultdict(list)
+    for shop in shops:
+        by_org[shop.org_id].append(shop)
+    total = Block()
+    clients = []
+    for org in orgs:
+        block = Block()
+        for shop in by_org.get(org.id, []):
+            block.add(blocks.get(shop.id, Block()))
+        total.add(block)
+        clients.append({"id": org.id, "kind": "organisation", "name": org.name, "licence": summary(db, org),
+                        "workspaces": len(by_org.get(org.id, [])), "stats": block.as_dict()})
+    return {"period": p.as_dict(), "totals": total.as_dict(True, p), "clients": clients,
+            "partner": {"id": partner.id, "name": partner.name, "clients": len(orgs),
+                        "workspaces": len(shops),
+                        "clients_with_activity": sum(1 for c in clients if c["stats"]["documents"])}}
+
+
 def platform_report(db: Session, p: Period) -> dict:
     """Every client: overall totals and each client's line, for the platform admin."""
     from app.services.licensing import summary

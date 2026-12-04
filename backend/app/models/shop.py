@@ -13,6 +13,9 @@ class Shop(Base, TimestampMixin):
     settings = Column(JSON, default=dict)
     # The organisation this workspace belongs to (models/organization.py).
     org_id = Column(String(32), ForeignKey("organizations.id"), nullable=True, index=True)
+    # The client's own ID in its ERP, sent with every delivery so the ERP
+    # knows whose purchase it is.
+    erp_ref = Column(String(128), nullable=True)
 
     organization = relationship("Organization", back_populates="workspaces")
 
