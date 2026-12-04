@@ -1445,3 +1445,43 @@ def rates_from_rate_groups(fields: dict, text: Optional[str]) -> Optional[dict]:
                 filled += 1
     found["filled"] = filled
     return found
+
+
+# --- stray amounts in product names ---------------------------------------------
+_NAME_LEADING_AMOUNT = re.compile(r"^(?P<amt>(?:\d{1,3}(?:,\d{2,3})+|\d{3,})\.\d{2})\s+(?=[A-Za-z])")
+_NAME_TRAILING_AMOUNT = re.compile(r"(?<=[A-Za-z0-9)\]])\s+(?P<amt>(?:\d{1,3}(?:,\d{2,3})+|\d{3,})\.\d{2})$")
+
+
+def amounts_out_of_names(fields: dict, rate_groups: Optional[dict] = None) -> int:
+    """A money figure printed into the name's cell is not part of the name, for
+    EITHER reader. Soham ERP prints each GST group's subtotal in the name column,
+    so it lands at the start of the line below it ("585990.90 PERACETAMOL 0") or
+    at the end of the line above ("PERACETAMOL 18 386.10").
+
+    One ahead of the name's first letter goes when it is 100.00 or more - a name
+    never starts with an amount in paise. One at the end goes only when the bill
+    prints that very figure elsewhere: a line's amount, a group's subtotal, or
+    its taxable value or total - "DOLO 650" and "... 650.00" of a pack stay.
+    Returns how many names changed."""
+    items = [i for i in fields.get("line_items") or [] if isinstance(i, dict)]
+    invoice = fields.get("invoice") or {}
+    known = {round(v, 2) for v in (_num(i.get("amount")) for i in items) if v}
+    for entry in (rate_groups or {}).get("groups", []) + (rate_groups or {}).get("charges", []):
+        known.add(round(entry["taxable"], 2))
+    for key in ("total_taxable_amount", "total_amount"):
+        v = _num(invoice.get(key))
+        if v:
+            known.add(round(v, 2))
+    changed = 0
+    for item in items:
+        leaf = item.get("description")
+        name = str(leaf.get("value") or "") if isinstance(leaf, dict) else ""
+        cleaned = _NAME_LEADING_AMOUNT.sub("", name, count=1)
+        tail = _NAME_TRAILING_AMOUNT.search(cleaned)
+        if tail and round(float(tail.group("amt").replace(",", "")), 2) in known:
+            cleaned = cleaned[:tail.start()]
+        cleaned = cleaned.strip()
+        if cleaned and cleaned != name:
+            leaf["value"] = cleaned
+            changed += 1
+    return changed

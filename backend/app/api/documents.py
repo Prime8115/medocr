@@ -1337,5 +1337,5 @@ def push_document(document_id: str, db: Session = Depends(get_db), user: User = 
         if connector:
             item.connector_name = connector.name
             item.connector_type = connector.type
-        out.deliveries.append(item)
+        out.deliveries.append(item.plain(item.connector_type))
     return out

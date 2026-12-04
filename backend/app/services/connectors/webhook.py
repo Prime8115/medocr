@@ -1,6 +1,7 @@
 """Webhook connector: signed HTTP POST with retries and exponential backoff."""
 import ipaddress
 import json
+import re
 import socket
 import time
 from typing import Callable, Optional
@@ -76,6 +77,10 @@ def explain(result: DeliveryResult) -> str:
     if kind == "dns":
         return "The ERP's address could not be found (DNS). Check the host name in the URL."
     if kind == "ssl":
+        if "wrong version number" in body.lower() or "wrong_version_number" in body.lower():
+            # An https:// address on a port that answers plain HTTP.
+            return ("The ERP does not use HTTPS at this address and port. Ask your ERP provider for its "
+                    "HTTPS address, or enable HTTPS on the endpoint.")
         return "The ERP's HTTPS certificate is not valid or not trusted. Install a valid certificate on the endpoint."
     if kind == "timeout":
         return "The ERP did not answer within 10 seconds. Check the endpoint is running and reachable from the internet."
@@ -101,6 +106,47 @@ def explain(result: DeliveryResult) -> str:
     if code is not None:
         return f"The ERP answered HTTP {code}." + (f" {body[:200]}" if body else "")
     return body or "The ERP could not be reached."
+
+
+_TECHNICAL = re.compile(r"ConnectionPool|Max retries|Error\(|Errno|Traceback|urllib3|requests\.|_ssl\.c|"
+                        r"Exception|object at 0x", re.I)
+
+
+def _kind_from_text(text: str) -> str:
+    """The kind of failure a stored delivery's error text records."""
+    low = text.lower()
+    if "ssl" in low or "certificate" in low:
+        return "ssl"
+    if "timed out" in low or "timeout" in low:
+        return "timeout"
+    if ("name or service not known" in low or "getaddrinfo" in low or "nodename" in low
+            or "name resolution" in low or "no address" in low):
+        return "dns"
+    return "connect"
+
+
+def delivery_message(connector_type: Optional[str], status: str, delivery_state: Optional[str],
+                     response_code: Optional[int], response_body: Optional[str],
+                     external_reference: Optional[str] = None) -> Optional[str]:
+    """A failed delivery's reason in plain words, for the person who sent it -
+    never the raw error. None for a delivery that did not fail."""
+    if status != FAILED and delivery_state != "failed":
+        return None
+    body = (response_body or "").strip()
+    if connector_type != "webhook":
+        if not body or _TECHNICAL.search(body):
+            return "The file could not be created. Check the connection's settings, or contact MediScan support."
+        return body
+    kind = None
+    if response_code is None:
+        kind = _kind_from_text(body) if _TECHNICAL.search(body) else "url"
+        if kind == "url" and not body:
+            return "The ERP could not be reached. Check the connection's address."
+    result = DeliveryResult(status=FAILED, delivery_state=delivery_state, response_code=response_code,
+                            response_body=body, external_reference=external_reference,
+                            detail={"error": kind} if kind else {})
+    message = explain(result)
+    return message if not _TECHNICAL.search(message) else "The ERP could not be reached. Check the connection."
 
 
 def _error_kind(exc: Exception) -> str:

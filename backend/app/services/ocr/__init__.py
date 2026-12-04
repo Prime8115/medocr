@@ -448,6 +448,9 @@ def _finalize(resolved_type, fields, pipeline, pages, failed_pages=0, hints=None
         rate_groups = rates_from_rate_groups(fields, hints.get("document_text") or hints.get("party_text"))
         if rate_groups:
             integrity["rate_groups"] = rate_groups
+        from app.services.ocr.invoice_checks import amounts_out_of_names
+
+        amounts_out_of_names(fields, rate_groups)
         # Decide which printed price column the bill was actually charged on,
         # before the arithmetic check runs against it.
         columns = {k[len("column:"):]: v for k, v in (hints.get("price_labels") or {}).items()

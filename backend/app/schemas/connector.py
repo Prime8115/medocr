@@ -55,10 +55,22 @@ class DeliveryOut(BaseModel):
     connector_type: Optional[str] = None
     response_code: Optional[int] = None
     response_body: Optional[str] = None
+    # A failed delivery's reason in plain words (webhook.delivery_message); the
+    # raw error stays in the server's records, never shown to the person.
+    message: Optional[str] = None
     attempts: int
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+    def plain(self, connector_type: Optional[str]) -> "DeliveryOut":
+        from app.services.connectors.webhook import delivery_message
+
+        self.message = delivery_message(connector_type, self.status, self.delivery_state,
+                                        self.response_code, self.response_body, self.external_reference)
+        if self.message:
+            self.response_body = self.message
+        return self
 
 
 # --- Desktop agent ---
