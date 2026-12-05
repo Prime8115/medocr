@@ -418,6 +418,21 @@ def _pages(file_bytes: bytes, content_type: str, fields: dict, path: str) -> Tup
                        if marks and all(printed_on_page(mark, "text", text) for mark in marks)]
             if len(matches) == 1:
                 return pages[matches[0]], content_type
+        elif m and m.group(1) in ("supplier", "bill_to", "ship_to"):
+            # A party's name, GSTIN, PAN and address head the bill: page 1.
+            return pages[0], content_type
+        elif m and m.group(1) == "invoice":
+            leaf = (fields.get("invoice") or {}).get(m.group(2)) or {}
+            current = str(leaf.get("value") or "") if isinstance(leaf, dict) else ""
+            if not re.search(r"amount|total|round_off|tcs", m.group(2)):
+                # Number, dates, references: the header, page 1.
+                return pages[0], content_type
+            # A total: the first page that prints the figure read - every
+            # printed copy repeats the same foot. None prints it: abstain.
+            texts = extract_text_pages(file_bytes)
+            found = [n for n, text in enumerate(texts) if current and printed_on_page(current, "money", text)]
+            if found:
+                return pages[found[0]], content_type
         raise RecheckError("Cannot safely locate this field on this long invoice. "
                            "Check the original page manually; no first-page guess was made.")
     except RecheckError:

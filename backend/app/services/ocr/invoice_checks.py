@@ -532,6 +532,25 @@ _CREDIT_NOTE_SET_OFF = re.compile(
 _MONEY_FIGURE = re.compile(r"(?<![\d.,])([\d,]+\.\d{2})(?![\d%])")
 
 
+def tcs_collected(text: str, total: Optional[float] = None) -> List[float]:
+    """TCS amounts the bill prints - income tax the SELLER collects on top of
+    the invoice (section 206C(1H)), added to what the buyer pays: Soham ERP's
+    "TCS 0.010% 60.29" and "TCS : 0.010% on 602928.93 = TCS Value INR 60.29".
+    Every figure after "TCS" on its line, but not a rate or the base it is
+    worked on - TCS is at most a percent or two of the bill."""
+    out: List[float] = []
+    for line in (text or "").splitlines():
+        at = re.search(r"\btcs\b", line, re.I)
+        if not at:
+            continue
+        for m in _MONEY_FIGURE.finditer(line[at.end():]):
+            value = float(m.group(1).replace(",", ""))
+            if value <= 0 or (total and value > 0.02 * total) or value in out:
+                continue
+            out.append(value)
+    return out
+
+
 def tds_deducted(text: str) -> List[float]:
     """TDS amounts the bill prints (income tax the buyer withholds): every
     figure on a line after "TDS" - Mankind's "TDS to be Deducted 0.1- % on
@@ -613,6 +632,20 @@ def reconcile_invoice(fields: dict, stated_item_count: Optional[int] = None,
             candidates.append(("the lines' net amounts (tax included)", round(sum(nets), 2)))
         tolerance = total_tolerance(printed_total, len(items))
         # The closest candidate decides, so the one reported is the real build-up.
+        tax = _bill_tax(invoice)
+        if page_text and tax is not None:
+            # On top of the lines and their tax: taxable charges printed with
+            # their own rate (freight, packing - read_rate_groups), the TCS the
+            # seller collects, and the round-off. Soham ERP's D-00004: 598,752.00
+            # + 520.00 + 3,656.93 + 60.29 - 0.22 = its NET INVOICE VALUE 602,989.
+            charged = sum(ch["taxable"] for ch in taxable_charges(page_text))
+            off = _num(invoice.get("round_off")) or 0.0
+            for tcs in [0.0] + tcs_collected(page_text, printed_total):
+                if not charged and not tcs:
+                    continue
+                name = "lines" + (" + taxable charges" if charged else "") + " + bill tax" + \
+                    (" + TCS" if tcs else "") + (" + round-off" if off else "")
+                candidates.append((name, round(line_total + charged + tax + tcs + off, 2)))
         best_name, best_value = min(candidates, key=lambda c: abs(c[1] - printed_total))
         built_from_lines = best_value
         reconciles = abs(best_value - printed_total) <= tolerance
@@ -1376,17 +1409,32 @@ _RATE_GROUP_ROW = re.compile(
 _HEAD_FIGURES = re.compile(r"(IGST|CGST|SGST|UTGST|GST)\s*%\s*:?\s*(\d{1,2}(?:\.\d+)?)\s+(\d[\d,]*\.\d{2})", re.I)
 
 
+def taxable_charges(text: Optional[str]) -> List[dict]:
+    """The bill's taxable charges row(s) (read_rate_groups), on a bill with or
+    without rate groups."""
+    return [{"taxable": e["taxable"], "rate": e["rate"], "tax": e["tax"]}
+            for e in _rate_rows(text) if e["charges"]]
+
+
+def _rate_rows(text: Optional[str]) -> List[dict]:
+    rows = []
+    for m in _RATE_GROUP_ROW.finditer(text or ""):
+        heads = _HEAD_FIGURES.findall(m.group("heads"))
+        rows.append({"taxable": round(float(m.group("taxable").replace(",", "")), 2),
+                     "rate": round(sum(float(r) for _, r, _ in heads), 2),
+                     "tax": round(sum(float(t.replace(",", "")) for _, _, t in heads), 2),
+                     "charges": m.group("kind").lower().startswith("total")})
+    return rows
+
+
 def read_rate_groups(text: Optional[str]) -> Optional[dict]:
     """The rate groups and taxable charges a bill prints, in page order:
     {"groups": [{"taxable", "rate", "tax"}], "charges": [...]}. None when it
     prints none. A rate split across heads (CGST + SGST) is their sum."""
     groups, charges = [], []
-    for m in _RATE_GROUP_ROW.finditer(text or ""):
-        heads = _HEAD_FIGURES.findall(m.group("heads"))
-        entry = {"taxable": round(float(m.group("taxable").replace(",", "")), 2),
-                 "rate": round(sum(float(r) for _, r, _ in heads), 2),
-                 "tax": round(sum(float(t.replace(",", "")) for _, _, t in heads), 2)}
-        (charges if m.group("kind").lower().startswith("total") else groups).append(entry)
+    for row in _rate_rows(text):
+        entry = {k: row[k] for k in ("taxable", "rate", "tax")}
+        (charges if row["charges"] else groups).append(entry)
     if not groups:
         return None
     return {"groups": groups, "charges": charges}
@@ -1485,3 +1533,48 @@ def amounts_out_of_names(fields: dict, rate_groups: Optional[dict] = None) -> in
             leaf["value"] = cleaned
             changed += 1
     return changed
+
+
+def record_tcs(fields: dict, report: dict, text: Optional[str]) -> Optional[str]:
+    """The TCS the bill collects, as invoice.tcs_amount - only when the bill's
+    own figures need it to reach its total (the reconciler built the total with
+    it) and it prints one TCS figure."""
+    invoice = fields.setdefault("invoice", {})
+    built, total = _num({"value": report.get("total_built_from_lines")}), _num(invoice.get("total_amount"))
+    if "TCS" not in (report.get("total_reconciled_by") or "") or _num(invoice.get("tcs_amount")) is not None \
+            or built is None or total is None or abs(built - total) > 1.0:
+        return None
+    found = tcs_collected(text or "", _num(invoice.get("total_amount")))
+    if len(found) != 1:
+        return None
+    invoice["tcs_amount"] = {"value": f"{found[0]:.2f}", "confidence": 1.0}
+    return invoice["tcs_amount"]["value"]
+
+
+# The heading line a supplier's name is printed on: words only - no figures,
+# no "Label :" - and not a document title.
+_NAME_LINE = re.compile(r"^[A-Za-z&.,'()\- ]{6,90}$")
+_NOT_A_NAME = re.compile(r"\b(?:tax\s+invoice|invoice|original|duplicate|triplicate|recipient|transporter|"
+                         r"bill\s+of\s+supply|estimate)\b", re.I)
+
+
+def complete_supplier_name(fields: dict, text: Optional[str]) -> Optional[str]:
+    """A supplier name read cut short at either end, completed from the page's
+    heading line that holds it whole: Soham ERP centres "SAI VENKATA RAMADA SOHAM
+    ERP SOLUTIONS PRIVATE LIMITED" over both columns, and a reading kept only
+    "ERP SOLUTIONS PRIVATE". Only from a line near the top of the page that is
+    the name and nothing else - words, at most 12, no figures or labels - and
+    only when exactly one such line contains the name read."""
+    leaf = (fields.get("supplier") or {}).get("name")
+    name = re.sub(r"\s+", " ", str(leaf.get("value") or "")).strip() if isinstance(leaf, dict) else ""
+    if len(name) < 6:
+        return None
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in (text or "").splitlines()[:25]]
+    holders = {ln for ln in lines
+               if ln.upper() != name.upper() and name.upper() in ln.upper()
+               and _NAME_LINE.match(ln) and len(ln.split()) <= 12 and not _NOT_A_NAME.search(ln)}
+    if len(holders) != 1:
+        return None
+    full = holders.pop()
+    leaf["value"] = full
+    return full

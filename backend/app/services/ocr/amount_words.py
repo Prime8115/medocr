@@ -59,7 +59,8 @@ _LABEL = re.compile(
     # "FIFTY-FOUR" for the label separator, and the line parsed as 8.
     r"|\brupees?\s+(?P<words4>[A-Za-z][A-Za-z \-]{9,200}?)\s+only\b"
     # "Rs. Five Thousand Eight Hundred Sixty One Only" - the Marg ERP's form.
-    r"|\b(?:rs|inr)\.?\s+(?P<words5>[A-Za-z][A-Za-z \-]{9,200}?)\s+only\b"
+    # ...and "Rs. : Six Lakhs Two Thousand ... Only" (Soham ERP), a colon between.
+    r"|\b(?:rs|inr)\.?(?:\s*:\s*|\s+)(?P<words5>[A-Za-z][A-Za-z \-]{9,200}?)\s+only\b"
     # "Amount in SEVENTY EIGHT THOUSAND SIX HUNDRED TWENTY THREE RUPEES" (Pfizer).
     r"|\bamount\s+in\s+(?P<words6>[A-Za-z][A-Za-z \-]{9,200}?)\s+rupees?\b"
     # No label at all: "Twenty-Four Thousand Seven Hundred Sixty Only"
@@ -121,6 +122,9 @@ def _segment(blob: str) -> Optional[list]:
     return out
 
 
+_PLURALS = {"lakhs": "lakh", "lacs": "lac", "crores": "crore", "thousands": "thousand", "hundreds": "hundred"}
+
+
 def _words_to_int(text: str) -> Optional[int]:
     """Turn a run of English number words into an integer, or None."""
     known = set(_UNITS) | set(_TENS) | {"hundred"} | {w for w, _ in _SCALES}
@@ -129,6 +133,8 @@ def _words_to_int(text: str) -> Optional[int]:
     for raw in re.split(r"[\s\-]+", _NOISE.sub(" ", text).lower()):
         if not raw:
             continue
+        # "Six Lakhs Two Thousand..." (Soham ERP): a plural scale is the same word.
+        raw = _PLURALS.get(raw, raw)
         if raw in known or raw in _NOISE_WORDS:
             tokens.append(raw)
             continue

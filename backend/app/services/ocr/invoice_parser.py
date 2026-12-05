@@ -2870,6 +2870,13 @@ def _total_by_cross_foot(invoice_meta: dict, text: str, items: Optional[List[dic
         return
     if any(abs(float(total) + cn - built) <= 1.0 for cn in credit_notes_set_off(text)):
         return
+    # ...or the TCS the seller collects on top, which is in what the buyer pays
+    # (Soham ERP: "Total 602928.93", "TCS 0.010% 60.29", NET INVOICE VALUE
+    # 6,02,989.00).
+    from app.services.ocr.invoice_checks import tcs_collected
+
+    if any(abs(built + tcs - float(total)) <= 1.0 for tcs in tcs_collected(text, float(total))):
+        return
     for m in _ANY_TOTAL.finditer(text or ""):
         figure = float(m.group(1).replace(",", ""))
         if abs(figure - built) <= 1.0:
