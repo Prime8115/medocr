@@ -94,6 +94,8 @@ XYZ COMPANY PVT LTD
     ("SOHAM", "SOHAM"),                         # too short to complete
     ("SOHAM SQU", "SOHAM SQU"),                 # only in an address line
     ("XYZ", "XYZ"),
+    # Never just an ending or a full stop: the reader leaves those off on purpose.
+    ("SAI VENKATA RAMADA SOHAM ERP", "SAI VENKATA RAMADA SOHAM ERP"),
 ])
 def test_a_supplier_name_cut_short_is_completed_from_its_heading_line(read, kept):
     fields = {"supplier": {"name": _leaf(read)}}
@@ -123,3 +125,16 @@ def test_recheck_still_abstains_on_a_total_no_page_prints(monkeypatch):
     fields = {"invoice": {"total_amount": _leaf("1.00")}}
     with pytest.raises(recheck.RecheckError, match="safely locate"):
         recheck._pages(b"pdf", "application/pdf", fields, "invoice.total_amount")
+
+
+@pytest.mark.parametrize("read, page", [
+    ("Abbott Healthcare Pvt. Ltd", "Abbott Healthcare Pvt. Ltd.\nTAX INVOICE"),
+    ("DOLAMIND PHARMACEUTICAL", "DOLAMIND PHARMACEUTICAL PVT.LTD.\n"),
+    ("KREIT PHARMA PVT LTD", "Terms & Conditions FOR KREIT PHARMA PVT LTD\nKREIT PHARMA PVT LTD"),
+    ("HINDUSTANCAPSULELLP", "HINDUSTANCAPSULELLP EASTERNAGENCIESHEALTHCARE PVTLTD CREDITNOTEINVOICE"),
+    ("MEDIV PHARMA", "Terms & Conditions FOR MEDIV PHARMA"),
+])
+def test_a_name_read_whole_is_never_changed(read, page):
+    fields = {"supplier": {"name": _leaf(read)}}
+    assert complete_supplier_name(fields, page) is None
+    assert fields["supplier"]["name"]["value"] == read

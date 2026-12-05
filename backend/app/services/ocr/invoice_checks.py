@@ -1552,27 +1552,37 @@ def record_tcs(fields: dict, report: dict, text: Optional[str]) -> Optional[str]
 
 
 # The heading line a supplier's name is printed on: words only - no figures,
-# no "Label :" - and not a document title.
+# no "Label :" - ending in a company's legal form, and nothing else.
 _NAME_LINE = re.compile(r"^[A-Za-z&.,'()\- ]{6,90}$")
-_NOT_A_NAME = re.compile(r"\b(?:tax\s+invoice|invoice|original|duplicate|triplicate|recipient|transporter|"
-                         r"bill\s+of\s+supply|estimate)\b", re.I)
+_LEGAL_END = re.compile(r"\b(?:limited|ltd|llp)\.?$", re.I)
+_NOT_A_NAME = re.compile(r"\b(?:for|terms|conditions|invoice|original|duplicate|triplicate|recipient|"
+                         r"transporter|note|bill|supply|estimate|to)\b", re.I)
 
 
 def complete_supplier_name(fields: dict, text: Optional[str]) -> Optional[str]:
-    """A supplier name read cut short at either end, completed from the page's
-    heading line that holds it whole: Soham ERP centres "SAI VENKATA RAMADA SOHAM
-    ERP SOLUTIONS PRIVATE LIMITED" over both columns, and a reading kept only
-    "ERP SOLUTIONS PRIVATE". Only from a line near the top of the page that is
-    the name and nothing else - words, at most 12, no figures or labels - and
-    only when exactly one such line contains the name read."""
+    """A supplier name read with its first words missing, completed from the
+    page's heading line: Soham ERP centres "SAI VENKATA RAMADA SOHAM ERP
+    SOLUTIONS PRIVATE LIMITED" over both columns, and a reading kept only "ERP
+    SOLUTIONS PRIVATE".
+
+    Narrowly: the name read is at least two words and sits INSIDE the line,
+    with words before it - a name that only lacks an ending ("PVT. LTD." after
+    "DOLAMIND PHARMACEUTICAL") or a full stop is left as read. The line is one
+    of the first ten, words only, ends in Limited / Ltd / LLP, says nothing
+    like "FOR", "Terms" or "Invoice", and is the only such line."""
     leaf = (fields.get("supplier") or {}).get("name")
     name = re.sub(r"\s+", " ", str(leaf.get("value") or "")).strip() if isinstance(leaf, dict) else ""
-    if len(name) < 6:
+    if len(name.split()) < 2:
         return None
-    lines = [re.sub(r"\s+", " ", ln).strip() for ln in (text or "").splitlines()[:25]]
-    holders = {ln for ln in lines
-               if ln.upper() != name.upper() and name.upper() in ln.upper()
-               and _NAME_LINE.match(ln) and len(ln.split()) <= 12 and not _NOT_A_NAME.search(ln)}
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in (text or "").splitlines()[:10]]
+    holders = set()
+    for ln in lines:
+        at = ln.upper().find(name.upper())
+        if at <= 0 or not ln[:at].strip(" ,.-"):
+            continue
+        if _NAME_LINE.match(ln) and len(ln.split()) <= 12 and _LEGAL_END.search(ln) \
+                and not _NOT_A_NAME.search(ln):
+            holders.add(ln)
     if len(holders) != 1:
         return None
     full = holders.pop()
