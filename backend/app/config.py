@@ -166,6 +166,12 @@ class Settings(BaseSettings):
     # private, link-local addresses). A self-hosted install beside its ERP
     # (SohamERP's server) sets WEBHOOK_ALLOW_PRIVATE_HOSTS=true to reach it.
     webhook_allow_private_hosts: bool = False
+    # The desktop agent release shop PCs should run (desktop-agent/agent.py
+    # AGENT_VERSION), where to download it, and its SHA-256 - the agent will
+    # not install a download that does not match.
+    agent_latest_version: str = "1.1.0"
+    agent_download_url: Optional[str] = None
+    agent_sha256: Optional[str] = None
 
     # --- Storage ---
     storage_backend: str = "local"  # "local" | "s3"

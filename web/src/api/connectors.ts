@@ -40,6 +40,24 @@ export interface ConnectorOptions {
   fields?: ExportField[];
   /** Each ready-made profile's columns, to start a list from. */
   profile_columns?: Record<string, ExportColumn[]>;
+  /** The desktop agent release shop PCs should run, and where to get it. */
+  agent_latest_version?: string;
+  agent_download_url?: string | null;
+}
+
+/** "1.10.2" -> [1, 10, 2], for comparing agent releases. */
+export function versionParts(v: unknown): number[] {
+  return (String(v ?? '').match(/\d+/g) ?? []).slice(0, 3).map(Number);
+}
+
+export function olderVersion(running: unknown, latest: unknown): boolean {
+  const a = versionParts(running);
+  const b = versionParts(latest);
+  if (a.length === 0 || b.length === 0) return false;
+  for (let i = 0; i < 3; i += 1) {
+    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0);
+  }
+  return false;
 }
 
 export interface ExportField {

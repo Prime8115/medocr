@@ -54,6 +54,9 @@ def connector_options(user: User = Depends(get_current_user)):
         # ready-made profile's columns to start from.
         "fields": [{"key": k, "label": label, "level": level} for k, label, level in mapping.INVOICE_FIELDS],
         "profile_columns": {name: prof.get("invoice", []) for name, prof in mapping.PROFILES.items()},
+        # The desktop agent release shop PCs should run, and where to get it.
+        "agent_latest_version": settings.agent_latest_version,
+        "agent_download_url": settings.agent_download_url,
     }
 
 

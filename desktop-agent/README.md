@@ -55,7 +55,29 @@ pyinstaller --onefile agent.py
 
 For each approved document the agent writes:
 - `<document_id>.json` — the full structured payload
-- `<document_id>.csv` — flattened rows (one per medication / invoice line item)
+- `<document_id>.csv` — one row per invoice line. When the connection has a
+  profile or its own column list (Integrations → the connection → **Columns**),
+  the CSV has exactly those columns and headings; otherwise the agent's
+  standard columns.
+
+## Updates
+
+The agent reports its version (`agent --version`) each time it polls; the
+console shows it beside the connection, with when it last polled, and says when
+a newer release is out. A running agent also checks every 6 hours and prints a
+notice.
+
+```powershell
+python agent.py --update     # or: agent.exe --update
+```
+
+downloads the release, checks it against its published SHA-256 (nothing is
+changed if it does not match), and installs it: `agent.py` is replaced in place;
+`agent.exe` cannot replace itself while running, so the new release is saved
+beside it as `agent-<version>.exe` - point the Scheduled Task at it and restart.
+
+The server publishes the release with `AGENT_LATEST_VERSION`,
+`AGENT_DOWNLOAD_URL` and `AGENT_SHA256`.
 
 ## Security notes
 

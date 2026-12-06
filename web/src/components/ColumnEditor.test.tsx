@@ -67,3 +67,12 @@ describe('ColumnEditor', () => {
     expect(saved).toHaveBeenCalledWith("Back to the marg profile's columns.");
   });
 });
+
+describe('agent releases', () => {
+  test('an agent behind the published release is told so', () => {
+    expect(connectorsApi.olderVersion('1.0.9', '1.1.0')).toBe(true);
+    expect(connectorsApi.olderVersion('1.10.0', '1.9.3')).toBe(false);
+    expect(connectorsApi.olderVersion('1.1.0', '1.1.0')).toBe(false);
+    expect(connectorsApi.olderVersion(undefined, '1.1.0')).toBe(false);
+  });
+});

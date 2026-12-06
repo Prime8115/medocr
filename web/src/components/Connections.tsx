@@ -9,6 +9,7 @@ import {
   listConnectors,
   rotateConnectorSecret,
   testConnector,
+  olderVersion,
   updateConnector,
   type Connector,
   type ConnectorOptions,
@@ -365,6 +366,7 @@ export default function Connections() {
                   {c.type === 'file_export' && c.config.format ? ` · ${FORMAT_LABEL[String(c.config.format)] ?? c.config.format}` : ''}
                 </div>
                 {c.type === 'webhook' && <div className="text-muted" style={{ marginTop: 4, wordBreak: 'break-all' }}>{String(c.config.url ?? '')}</div>}
+                {c.type === 'desktop_agent' && <AgentState c={c} options={options} />}
                 {c.type === 'desktop_agent' && c.config.pairing_code != null && (
                   <div style={{ marginTop: 8 }}>
                     Pairing code: <strong style={{ fontFamily: 'monospace', color: 'var(--primary-color)' }}>{String(c.config.pairing_code)}</strong>
@@ -408,5 +410,31 @@ export default function Connections() {
         ))
       )}
     </>
+  );
+}
+
+
+/** A paired agent's release and when it last asked for bills. */
+function AgentState({ c, options }: { c: Connector; options: ConnectorOptions | null }) {
+  const version = c.config.agent_version ? String(c.config.agent_version) : null;
+  const seen = c.config.last_seen_at ? new Date(String(c.config.last_seen_at)) : null;
+  if (!c.config.paired) return null;
+  const minutes = seen ? Math.max(0, Math.round((Date.now() - seen.getTime()) / 60000)) : null;
+  const ago = minutes == null ? 'not seen yet'
+    : minutes < 2 ? 'last seen just now'
+      : minutes < 120 ? `last seen ${minutes} min ago`
+        : `last seen ${seen!.toLocaleString()}`;
+  const latest = options?.agent_latest_version;
+  const behind = version != null && olderVersion(version, latest);
+  return (
+    <div className="text-muted" style={{ marginTop: 4, fontSize: 13 }}>
+      {version ? `Agent ${version}` : 'Agent version unknown (older than 1.1)'} · {ago}
+      {(behind || (!version && latest)) && (
+        <span style={{ color: 'var(--warning)', marginLeft: 6 }}>
+          · Update available: {latest}. On the shop PC run <code>agent --update</code>
+          {options?.agent_download_url ? <>, or <a href={options.agent_download_url}>download it</a></> : null}.
+        </span>
+      )}
+    </div>
   );
 }
