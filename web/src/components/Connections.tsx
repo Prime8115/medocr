@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Copy, KeyRound, Link2, Pencil, Plus, Power, Trash2, Zap } from 'lucide-react';
+import { Columns3, Copy, KeyRound, Link2, Pencil, Plus, Power, Trash2, Zap } from 'lucide-react';
 
 import {
   createConnector,
@@ -15,6 +15,7 @@ import {
   type ConnectorType,
   type ErpOption,
 } from '../api/connectors';
+import ColumnEditor from './ColumnEditor';
 
 const TYPE_LABEL: Record<ConnectorType, string> = {
   webhook: 'ERP connection (webhook / REST API)',
@@ -125,6 +126,7 @@ export default function Connections() {
   const [showForm, setShowForm] = useState(false);
   const [notes, setNotes] = useState<Record<string, Note>>({});
   const [editing, setEditing] = useState<string | null>(null);
+  const [columnsFor, setColumnsFor] = useState<string | null>(null);
   const [newSecret, setNewSecret] = useState<string | null>(null);
 
   // New connection form
@@ -376,6 +378,9 @@ export default function Connections() {
                 <button className="btn-secondary" onClick={() => setEditing(editing === c.id ? null : c.id)} title="Edit" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 12px' }}>
                   <Pencil size={14} /> Edit
                 </button>
+                <button className="btn-secondary" onClick={() => setColumnsFor(columnsFor === c.id ? null : c.id)} title="Choose the columns it sends" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 12px' }}>
+                  <Columns3 size={14} /> Columns
+                </button>
                 <button className="btn-secondary" onClick={() => toggle(c)} title={c.enabled ? 'Stop sending to it' : 'Start sending to it'} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 12px' }}>
                   <Power size={14} /> {c.enabled ? 'Disable' : 'Enable'}
                 </button>
@@ -391,6 +396,10 @@ export default function Connections() {
             </div>
             {editing === c.id && (
               <EditForm c={c} onCancel={() => setEditing(null)} onSaved={async () => { setEditing(null); await load(); note(c.id, { text: 'Saved.', ok: true }); }} />
+            )}
+            {columnsFor === c.id && (
+              <ColumnEditor c={c} options={options} onCancel={() => setColumnsFor(null)}
+                onSaved={async (text) => { setColumnsFor(null); await load(); note(c.id, { text, ok: true }); }} />
             )}
             {notes[c.id] && (
               <div style={{ marginTop: 12, fontSize: 14, color: notes[c.id].ok ? 'var(--success)' : 'var(--danger)' }}>{notes[c.id].text}</div>

@@ -50,7 +50,42 @@ def connector_options(user: User = Depends(get_current_user)):
         "formats": mapping.AVAILABLE_FORMATS,
         "profiles": mapping.AVAILABLE_PROFILES,
         "private_hosts_allowed": settings.webhook_allow_private_hosts,
+        # For the column editor: every field a column may use, and each
+        # ready-made profile's columns to start from.
+        "fields": [{"key": k, "label": label, "level": level} for k, label, level in mapping.INVOICE_FIELDS],
+        "profile_columns": {name: prof.get("invoice", []) for name, prof in mapping.PROFILES.items()},
     }
+
+
+@router.get("/extra-columns")
+def extra_columns(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Printed columns MediScan has no name for, as seen on this workspace's
+    recent bills, most frequent first - each usable in a column list as
+    "extra:<heading>"."""
+    from collections import Counter
+
+    from app.models.document import Document
+
+    seen: Counter = Counter()
+    docs = (db.query(Document.payload).filter(Document.shop_id == user.shop_id, Document.doc_type == "invoice")
+            .order_by(Document.created_at.desc()).limit(200).all())
+    for (payload,) in docs:
+        for item in ((payload or {}).get("fields") or {}).get("line_items") or []:
+            for extra in (item or {}).get("extras") or []:
+                label = " ".join(str((extra or {}).get("label") or "").split())
+                if label:
+                    seen[label] += 1
+    return [{"label": label, "field": mapping.extra_key(label), "lines": n} for label, n in seen.most_common(50)]
+
+
+def _columns(config: dict) -> dict:
+    """The config with its column list checked; a refused list is a 400."""
+    if "columns" in config:
+        try:
+            config["columns"] = mapping.check_columns(config.get("columns")) or None
+        except mapping.ColumnsError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    return config
 
 
 def _to_out(model: Connector, secret: str | None = None) -> ConnectorOut:
@@ -105,7 +140,7 @@ def create_connector(body: ConnectorCreate, db: Session = Depends(get_db), user:
     if body.type not in CONNECTOR_TYPES:
         raise HTTPException(status_code=400, detail=f"type must be one of {CONNECTOR_TYPES}")
 
-    config = dict(body.config or {})
+    config = _columns(dict(body.config or {}))
     secret = (body.secret or "").strip() or None
     shown = None
     if body.type == "webhook":
@@ -157,7 +192,7 @@ def update_connector(
     config = c.config or {}
     if body.config is not None:
         # Partial: the URL may change without resending the ERP choice.
-        config = {**config, **body.config}
+        config = _columns({**config, **body.config})
         if (c.config or {}).get("format") == "tally_prime_xml" and config.get("format") != "tally_prime_xml"                 and db.query(TallyExport.id).filter(TallyExport.connector_id == connector_id).first():
             raise HTTPException(status_code=409, detail="This Tally connector has an export history. "
                                                         "Disable it instead of changing its format.")

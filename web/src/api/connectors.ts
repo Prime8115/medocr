@@ -36,6 +36,34 @@ export interface ConnectorOptions {
   formats: string[];
   profiles: string[];
   private_hosts_allowed?: boolean;
+  /** Every field a column list may use (header fields repeat on each line). */
+  fields?: ExportField[];
+  /** Each ready-made profile's columns, to start a list from. */
+  profile_columns?: Record<string, ExportColumn[]>;
+}
+
+export interface ExportField {
+  key: string;
+  label: string;
+  level: 'header' | 'line';
+}
+
+/** One column of an export: its heading in the file, and the field it holds -
+ * or "extra:<printed heading>" for a column MediScan has no name for. */
+export interface ExportColumn {
+  header: string;
+  field: string;
+}
+
+export interface ExtraColumn {
+  label: string;
+  field: string;
+  lines: number;
+}
+
+export async function getExtraColumns(): Promise<ExtraColumn[]> {
+  const res = await api.get('/v1/connectors/extra-columns');
+  return res.data as ExtraColumn[];
 }
 
 export async function getConnectorOptions(): Promise<ConnectorOptions> {
