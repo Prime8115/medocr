@@ -139,6 +139,9 @@ class InvoiceMeta(BaseModel):
     # signed: what brought its lines and tax to the rupee of total_amount -
     # the Net Amount shown to reviewers.
     round_off: Field = Field()
+    # TCS the seller collects on top of the bill (section 206C(1H)), included
+    # in total_amount: "TCS 0.010% 60.29" (invoice_checks.tcs_collected).
+    tcs_amount: Field = Field()
     due_date: Field = Field()
 
     # --- statutory / transport references a pharmacy has to keep ---

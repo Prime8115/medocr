@@ -375,6 +375,9 @@ def _finalize(resolved_type, fields, pipeline, pages, failed_pages=0, hints=None
         check_warnings.extend(einvoice_qr.apply(fields))
         complete_from_the_bill(fields)
         sign_round_off(fields)
+        from app.services.ocr.invoice_checks import complete_supplier_name
+
+        complete_supplier_name(fields, hints.get("document_text") or hints.get("party_text"))
         refile_party_pans(fields, hints.get("document_text") or hints.get("party_text") or "")
         drop_copied_pans(fields, hints.get("document_text") or hints.get("party_text") or "")
         items = fields.get("line_items") or []
@@ -490,6 +493,9 @@ def _finalize(resolved_type, fields, pipeline, pages, failed_pages=0, hints=None
             check_warnings.append(note)
         check_warnings.extend(report.pop("warnings", []))
         integrity.update(report)
+        from app.services.ocr.invoice_checks import record_tcs
+
+        record_tcs(fields, report, hints.get("document_text") or hints.get("party_text"))
 
         # The verification layer: every identity the bill states, checked. Its
         # failures flag their fields (so review highlights them) and must each
