@@ -94,6 +94,7 @@ def flatten_rows(payload: dict) -> List[Dict[str, str]]:
         # a custom column list; no ready-made profile changes shape.
         header["invoice_net_amount"] = header["final_amount"]   # each line has its own net_amount
         header["round_off"] = _v(inv.get("round_off"))
+        header["tcs_amount"] = _v(inv.get("tcs_amount"))   # included in final_amount
         # A credit note or challan must not be imported as a purchase unseen.
         header["document_kind"] = (payload.get("meta") or {}).get("document_kind") or ""
         invoice_no = _v(inv.get("invoice_no"))
@@ -142,6 +143,10 @@ def flatten_rows(payload: dict) -> List[Dict[str, str]]:
                     for e in (item.get("extras") or [])
                     if e.get("label") and e.get("value")
                 ),
+                # ...and each one on its own, for a column list that names it:
+                # "extra:Q.Dis." is the line's value under that printed heading.
+                **{extra_key(e.get("label")): _v(e.get("value"))
+                   for e in (item.get("extras") or []) if e.get("label")},
             })
     else:  # prescription
         patient = _v((data.get("patient") or {}).get("name"))
@@ -362,6 +367,90 @@ PROFILES["client_full_dl4"] = {
                 {"header": "CustomerDLNo4", "field": "dl_no_4"},
                 {"header": "CustomerDLDate4", "field": "dl_date_4"}],
 }
+
+
+EXTRA_PREFIX = "extra:"
+
+
+def extra_key(label) -> str:
+    """The row key of a printed column we have no name for: "extra:Q.Dis."."""
+    return EXTRA_PREFIX + " ".join(str(label or "").split())
+
+
+# Every invoice field a column list may use: (row key, label, header or line).
+# A row repeats the header fields on each line, as a flat import file does.
+INVOICE_FIELDS = [
+    ("document_id", "MediScan document ID", "header"),
+    ("supplier", "Supplier name", "header"), ("supplier_gstin", "Supplier GSTIN", "header"),
+    ("supplier_pan", "Supplier PAN", "header"), ("supplier_email", "Supplier email", "header"),
+    ("supplier_address", "Supplier address", "header"),
+    *[(f"dl_no_{i}", f"Drug licence {i}", "header") for i in (1, 2, 3, 4)],
+    *[(f"dl_date_{i}", f"Drug licence {i} date", "header") for i in (1, 2, 3, 4)],
+    ("bill_to_name", "Bill-to name", "header"), ("bill_to_gstin", "Bill-to GSTIN", "header"),
+    ("bill_to_pan", "Bill-to PAN", "header"), ("ship_to_name", "Ship-to name", "header"),
+    ("ship_to_gstin", "Ship-to GSTIN", "header"), ("ship_to_pan", "Ship-to PAN", "header"),
+    ("invoice_no", "Invoice no", "header"), ("invoice_date", "Invoice date", "header"),
+    ("due_date", "Due date", "header"), ("irn", "IRN", "header"), ("eway_bill_no", "E-way bill no", "header"),
+    ("lr_no", "LR no", "header"), ("lr_date", "LR date", "header"), ("transport", "Transport", "header"),
+    ("po_no", "Order no", "header"), ("po_date", "Order date", "header"),
+    ("total_taxable_amount", "Taxable total", "header"), ("total_discount_amount", "Discount total", "header"),
+    ("total_gst_amount", "GST total", "header"), ("total_cgst_amount", "CGST total", "header"),
+    ("total_sgst_amount", "SGST total", "header"), ("total_igst_amount", "IGST total", "header"),
+    ("total_utgst_amount", "UTGST total", "header"), ("round_off", "Round off", "header"),
+    ("tcs_amount", "TCS", "header"), ("final_amount", "Net Amount (bill total)", "header"),
+    ("document_kind", "Document kind (invoice, credit note...)", "header"),
+    ("description", "Product", "line"), ("product_code", "Product code", "line"),
+    ("manufacturer", "Manufacturer", "line"), ("pack", "Pack", "line"), ("uom", "Unit", "line"),
+    ("hsn", "HSN", "line"), ("batch_no", "Batch", "line"), ("expiry", "Expiry", "line"),
+    ("mfg_date", "Mfg date", "line"), ("quantity", "Quantity", "line"), ("free_quantity", "Free quantity", "line"),
+    ("total_quantity", "Total quantity", "line"), ("mrp", "MRP", "line"), ("ptr", "PTR", "line"),
+    ("pts", "PTS", "line"), ("rate", "Rate (billed)", "line"), ("rate_source", "Rate column", "line"),
+    ("discount_percent", "Discount %", "line"), ("discount_amount", "Discount amount", "line"),
+    ("scheme", "Scheme", "line"), ("scheme_percent", "Scheme %", "line"), ("scheme_value", "Scheme value", "line"),
+    ("cd_percent", "Cash discount %", "line"), ("cd_amount", "Cash discount", "line"),
+    ("gross_amount", "Gross amount", "line"), ("amount", "Amount (taxable)", "line"),
+    ("gst_percent", "GST %", "line"), ("cgst_percent", "CGST %", "line"), ("cgst_amount", "CGST", "line"),
+    ("sgst_percent", "SGST %", "line"), ("sgst_amount", "SGST", "line"), ("igst_percent", "IGST %", "line"),
+    ("igst_amount", "IGST", "line"), ("utgst_percent", "UTGST %", "line"), ("utgst_amount", "UTGST", "line"),
+    ("net_amount", "Line net amount", "line"), ("free_supply", "Free supply", "line"),
+    ("wp_percent", "WP %", "line"), ("wp_amount", "WP amount", "line"),
+    ("extra_columns", "All unnamed columns, as text", "line"),
+]
+_INVOICE_KEYS = {k for k, _, _ in INVOICE_FIELDS}
+MAX_COLUMNS = 120
+
+
+class ColumnsError(ValueError):
+    """A column list that cannot be used, said plainly."""
+
+
+def check_columns(columns, doc_type: str = "invoice") -> List[dict]:
+    """A connection's own column list, checked: each column a heading and a
+    field this export produces - or "extra:<printed heading>" - with no heading
+    twice. Returns it tidied; raises ColumnsError naming the problem."""
+    if columns in (None, []):
+        return []
+    if not isinstance(columns, list) or len(columns) > MAX_COLUMNS:
+        raise ColumnsError(f"A column list has 1 to {MAX_COLUMNS} columns.")
+    known = _INVOICE_KEYS if doc_type == "invoice" else set(FIELD_KEYS.get(doc_type, []))
+    out, seen = [], set()
+    for n, col in enumerate(columns, start=1):
+        header = " ".join(str((col or {}).get("header") or "").split()) if isinstance(col, dict) else ""
+        field = str((col or {}).get("field") or "").strip() if isinstance(col, dict) else ""
+        if not header or len(header) > 80:
+            raise ColumnsError(f"Column {n} needs a heading of up to 80 characters.")
+        if header.lower() in seen:
+            raise ColumnsError(f'The heading "{header}" is used twice.')
+        if field.startswith(EXTRA_PREFIX):
+            label = " ".join(field[len(EXTRA_PREFIX):].split())
+            if not label or len(label) > 60:
+                raise ColumnsError(f'Column "{header}": name the printed heading of the extra column.')
+            field = EXTRA_PREFIX + label
+        elif field not in known:
+            raise ColumnsError(f'Column "{header}": "{field}" is not a field MediScan exports.')
+        seen.add(header.lower())
+        out.append({"header": header, "field": field})
+    return out
 
 
 def resolve_columns(config: dict, doc_type: str) -> List[dict]:

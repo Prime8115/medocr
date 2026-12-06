@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Copy, KeyRound, Link2, Pencil, Plus, Power, Trash2, Zap } from 'lucide-react';
+import { Columns3, Copy, KeyRound, Link2, Pencil, Plus, Power, Trash2, Zap } from 'lucide-react';
 
 import {
   createConnector,
@@ -9,12 +9,14 @@ import {
   listConnectors,
   rotateConnectorSecret,
   testConnector,
+  olderVersion,
   updateConnector,
   type Connector,
   type ConnectorOptions,
   type ConnectorType,
   type ErpOption,
 } from '../api/connectors';
+import ColumnEditor from './ColumnEditor';
 
 const TYPE_LABEL: Record<ConnectorType, string> = {
   webhook: 'ERP connection (webhook / REST API)',
@@ -125,6 +127,7 @@ export default function Connections() {
   const [showForm, setShowForm] = useState(false);
   const [notes, setNotes] = useState<Record<string, Note>>({});
   const [editing, setEditing] = useState<string | null>(null);
+  const [columnsFor, setColumnsFor] = useState<string | null>(null);
   const [newSecret, setNewSecret] = useState<string | null>(null);
 
   // New connection form
@@ -363,6 +366,7 @@ export default function Connections() {
                   {c.type === 'file_export' && c.config.format ? ` · ${FORMAT_LABEL[String(c.config.format)] ?? c.config.format}` : ''}
                 </div>
                 {c.type === 'webhook' && <div className="text-muted" style={{ marginTop: 4, wordBreak: 'break-all' }}>{String(c.config.url ?? '')}</div>}
+                {c.type === 'desktop_agent' && <AgentState c={c} options={options} />}
                 {c.type === 'desktop_agent' && c.config.pairing_code != null && (
                   <div style={{ marginTop: 8 }}>
                     Pairing code: <strong style={{ fontFamily: 'monospace', color: 'var(--primary-color)' }}>{String(c.config.pairing_code)}</strong>
@@ -375,6 +379,9 @@ export default function Connections() {
                 </button>
                 <button className="btn-secondary" onClick={() => setEditing(editing === c.id ? null : c.id)} title="Edit" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 12px' }}>
                   <Pencil size={14} /> Edit
+                </button>
+                <button className="btn-secondary" onClick={() => setColumnsFor(columnsFor === c.id ? null : c.id)} title="Choose the columns it sends" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 12px' }}>
+                  <Columns3 size={14} /> Columns
                 </button>
                 <button className="btn-secondary" onClick={() => toggle(c)} title={c.enabled ? 'Stop sending to it' : 'Start sending to it'} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 12px' }}>
                   <Power size={14} /> {c.enabled ? 'Disable' : 'Enable'}
@@ -392,6 +399,10 @@ export default function Connections() {
             {editing === c.id && (
               <EditForm c={c} onCancel={() => setEditing(null)} onSaved={async () => { setEditing(null); await load(); note(c.id, { text: 'Saved.', ok: true }); }} />
             )}
+            {columnsFor === c.id && (
+              <ColumnEditor c={c} options={options} onCancel={() => setColumnsFor(null)}
+                onSaved={async (text) => { setColumnsFor(null); await load(); note(c.id, { text, ok: true }); }} />
+            )}
             {notes[c.id] && (
               <div style={{ marginTop: 12, fontSize: 14, color: notes[c.id].ok ? 'var(--success)' : 'var(--danger)' }}>{notes[c.id].text}</div>
             )}
@@ -399,5 +410,31 @@ export default function Connections() {
         ))
       )}
     </>
+  );
+}
+
+
+/** A paired agent's release and when it last asked for bills. */
+function AgentState({ c, options }: { c: Connector; options: ConnectorOptions | null }) {
+  const version = c.config.agent_version ? String(c.config.agent_version) : null;
+  const seen = c.config.last_seen_at ? new Date(String(c.config.last_seen_at)) : null;
+  if (!c.config.paired) return null;
+  const minutes = seen ? Math.max(0, Math.round((Date.now() - seen.getTime()) / 60000)) : null;
+  const ago = minutes == null ? 'not seen yet'
+    : minutes < 2 ? 'last seen just now'
+      : minutes < 120 ? `last seen ${minutes} min ago`
+        : `last seen ${seen!.toLocaleString()}`;
+  const latest = options?.agent_latest_version;
+  const behind = version != null && olderVersion(version, latest);
+  return (
+    <div className="text-muted" style={{ marginTop: 4, fontSize: 13 }}>
+      {version ? `Agent ${version}` : 'Agent version unknown (older than 1.1)'} · {ago}
+      {(behind || (!version && latest)) && (
+        <span style={{ color: 'var(--warning)', marginLeft: 6 }}>
+          · Update available: {latest}. On the shop PC run <code>agent --update</code>
+          {options?.agent_download_url ? <>, or <a href={options.agent_download_url}>download it</a></> : null}.
+        </span>
+      )}
+    </div>
   );
 }

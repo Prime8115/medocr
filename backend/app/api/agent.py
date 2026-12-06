@@ -1,9 +1,14 @@
 """Desktop-agent facing API: pair, poll pending deliveries, acknowledge."""
+import re
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.core.security import create_agent_token, decode_access_token
 from app.database import get_db
 from app.models.connector import Connector
@@ -58,9 +63,51 @@ def pair_agent(body: AgentPairRequest, db: Session = Depends(get_db)):
     return AgentToken(agent_token=token, connector_id=connector.id)
 
 
+def version_tuple(version: Optional[str]) -> tuple:
+    """ "1.10.2" -> (1, 10, 2); anything else sorts first."""
+    parts = re.findall(r"\d+", str(version or ""))[:3]
+    return tuple(int(p) for p in parts) if parts else ()
+
+
+def update_available(running: Optional[str]) -> bool:
+    return bool(running) and version_tuple(running) < version_tuple(settings.agent_latest_version)
+
+
+_SEEN_EVERY = timedelta(minutes=5)
+
+
+def _record_agent(db: Session, connector: Connector, version: Optional[str]) -> None:
+    """The agent's version and when it last polled, on its connection - written
+    when the version changes or every five minutes, not on every poll."""
+    config = dict(connector.config or {})
+    now = datetime.now(timezone.utc)
+    version = (version or "").strip()[:20] or None
+    last = config.get("last_seen_at")
+    try:
+        stale = not last or now - datetime.fromisoformat(last) >= _SEEN_EVERY
+    except ValueError:
+        stale = True
+    if version != config.get("agent_version") or stale:
+        config["agent_version"] = version
+        config["last_seen_at"] = now.isoformat(timespec="seconds")
+        connector.config = config
+        db.commit()
+
+
+@router.get("/version")
+def agent_version(connector: Connector = Depends(get_agent_connector),
+                  x_mediscan_agent_version: Optional[str] = Header(None)):
+    """The release this agent should run, and where to get it."""
+    return {"latest": settings.agent_latest_version, "running": x_mediscan_agent_version,
+            "update_available": update_available(x_mediscan_agent_version),
+            "download_url": settings.agent_download_url, "sha256": settings.agent_sha256}
+
+
 @router.get("/deliveries", response_model=list[AgentDelivery])
-def poll_deliveries(connector: Connector = Depends(get_agent_connector), db: Session = Depends(get_db)):
+def poll_deliveries(connector: Connector = Depends(get_agent_connector), db: Session = Depends(get_db),
+                    x_mediscan_agent_version: Optional[str] = Header(None)):
     """Pending deliveries queued for this agent."""
+    _record_agent(db, connector, x_mediscan_agent_version)
     rows = (
         db.query(PushDelivery)
         .filter(PushDelivery.connector_id == connector.id, PushDelivery.status == "pending")

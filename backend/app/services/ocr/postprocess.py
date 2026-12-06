@@ -6,6 +6,7 @@ Adds normalized companions WITHOUT destroying the original OCR values:
   - strengths  -> {amount, unit} in <field>.normalized
   - medication names -> normalized_id via a pluggable hook (stub for now)
 """
+import calendar
 import re
 from typing import Optional, Tuple
 
@@ -20,6 +21,27 @@ def normalize_date(value: Optional[str]) -> Optional[str]:
         return date_parser.parse(value, dayfirst=True, fuzzy=True).date().isoformat()
     except (ValueError, OverflowError, TypeError):
         return None
+
+
+def normalize_expiry(value: Optional[str]) -> Optional[str]:
+    """An expiry as an ISO date. Printed as a month and year - "Mar-28",
+    "03/28", "03-2028", "MAR 2028" - it means the END of that month: "Mar-28"
+    is 2028-03-31, never 28 March of this year, which a general date parser
+    read it as. A full date is taken as printed (day first)."""
+    if not value:
+        return None
+    token = re.sub(r"\s+", " ", str(value).strip())
+    year = month = None
+    iso = re.fullmatch(r"(\d{4})[/\-.](\d{1,2})", token)
+    if iso:
+        year, month = int(iso.group(1)), int(iso.group(2))
+    elif not re.search(r"\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}", token):
+        when = _month_year(token.replace(" ", "-"))
+        if when:
+            year, month = 2000 + when[0], when[1]
+    if year and month and 1 <= month <= 12:
+        return f"{year:04d}-{month:02d}-{calendar.monthrange(year, month)[1]:02d}"
+    return normalize_date(token)
 
 
 def is_pack_expression(value) -> bool:
@@ -232,7 +254,7 @@ def postprocess_fields(doc_type: str, fields: dict) -> dict:
         for item in fields.get("line_items", []) or []:
             if isinstance(item, dict):
                 tidy_line(item)
-            _set_norm(item.get("expiry"), normalize_date((item.get("expiry") or {}).get("value")))
+            _set_norm(item.get("expiry"), normalize_expiry((item.get("expiry") or {}).get("value")))
             for key in ("quantity", "free_quantity", "total_quantity"):
                 _set_norm(item.get(key), normalize_quantity((item.get(key) or {}).get("value")))
         drop_flag_column(fields.get("line_items") or [])

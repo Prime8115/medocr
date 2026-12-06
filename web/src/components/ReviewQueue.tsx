@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Search, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Search, RefreshCw, Upload } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
-import { listDocuments, type DocumentDto } from '../api/documents';
+import { listDocuments, uploadDocument, type DocumentDto } from '../api/documents';
+
+// Upload accepts what the Android app sends: PDFs and photos.
+const ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp,image/heic';
+const READING = new Set(['queued', 'processing']);
 import { documentTitle } from '../lib/payload';
 import { confidencePercent } from '../lib/payload';
 import ExtractionHealth from './ExtractionHealth';
@@ -16,6 +20,10 @@ export default function ReviewQueue() {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<string | undefined>(undefined);
   const navigate = useNavigate();
+  const picker = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [notes, setNotes] = useState<{ text: string; ok: boolean }[]>([]);
+  const [dragging, setDragging] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -33,6 +41,43 @@ export default function ReviewQueue() {
     load();
   }, [load]);
 
+  // While a bill is being read, the queue refreshes itself.
+  const reading = docs.some((d) => READING.has(d.status));
+  useEffect(() => {
+    if (!reading) return undefined;
+    const timer = window.setInterval(() => {
+      listDocuments(status ? { status } : undefined).then(setDocs).catch(() => undefined);
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [reading, status]);
+
+  async function upload(files: FileList | File[] | null) {
+    const list = Array.from(files ?? []);
+    if (list.length === 0) return;
+    setUploading(true);
+    const done: { text: string; ok: boolean }[] = [];
+    for (const file of list) {
+      try {
+        const r = await uploadDocument(file);
+        const made = r.document_ids?.length || 1;
+        done.push({
+          ok: true,
+          text: r.duplicate
+            ? `${file.name}: already uploaded - opened the earlier scan.`
+            : `${file.name}: uploaded${made > 1 ? ` as ${made} bills` : ''}, reading now.${r.message ? ` ${r.message}` : ''}`,
+        });
+        if (list.length === 1 && r.duplicate) navigate(`/documents/${r.document_id}`);
+      } catch (e) {
+        const detail = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+        done.push({ ok: false, text: `${file.name}: ${typeof detail === 'string' ? detail : 'could not be uploaded. Please try again.'}` });
+      }
+    }
+    setNotes(done);
+    setUploading(false);
+    if (picker.current) picker.current.value = '';
+    await load();
+  }
+
   const q = query.trim().toLowerCase();
   // Searched by what the bill is called - supplier, invoice number - as well as its ID.
   const filtered = docs.filter((d) => {
@@ -42,16 +87,39 @@ export default function ReviewQueue() {
   });
 
   return (
-    <div>
+    <div
+      onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => { e.preventDefault(); setDragging(false); void upload(e.dataTransfer.files); }}
+      style={dragging ? { outline: '2px dashed var(--primary-color)', outlineOffset: 8, borderRadius: 12 } : undefined}
+    >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 32 }}>
         <div>
           <h1>Review Queue</h1>
           <div className="text-muted">Review and approve extracted documents before they sync.</div>
         </div>
-        <button className="btn-secondary" onClick={load} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <RefreshCw size={16} /> Refresh
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input ref={picker} type="file" accept={ACCEPT} multiple hidden aria-label="Bill files"
+            onChange={(e) => { void upload(e.target.files); }} />
+          <button className="btn-primary" onClick={() => picker.current?.click()} disabled={uploading}
+            style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Upload size={16} /> {uploading ? 'Uploading…' : 'Upload bills'}
+          </button>
+          <button className="btn-secondary" onClick={load} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <RefreshCw size={16} /> Refresh
+          </button>
+        </div>
       </div>
+      <div className="text-muted" style={{ fontSize: 13, marginTop: -24, marginBottom: 16 }}>
+        PDF or photo of a supplier bill - or drop files anywhere on this page.
+      </div>
+      {notes.length > 0 && (
+        <div role="status" style={{ marginBottom: 16 }}>
+          {notes.map((n) => (
+            <div key={n.text} style={{ color: n.ok ? 'var(--success)' : 'var(--danger)', fontSize: 14 }}>{n.text}</div>
+          ))}
+        </div>
+      )}
 
       <ExtractionHealth />
 

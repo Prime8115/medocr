@@ -120,6 +120,24 @@ export interface Delivery {
   created_at: string;
 }
 
+/** What an upload made (POST /v1/documents/, the endpoint the Android app uses). */
+export interface UploadResult {
+  document_id: string;
+  status: string;
+  /** The same file was uploaded before: document_id is that earlier scan. */
+  duplicate: boolean;
+  /** One per bill when a PDF held several. */
+  document_ids: string[];
+  message?: string | null;
+}
+
+export async function uploadDocument(file: File): Promise<UploadResult> {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  const res = await api.post('/v1/documents/', form, { timeout: 120000 });
+  return res.data as UploadResult;
+}
+
 export async function listDocuments(params?: { status?: string; doc_type?: string }): Promise<DocumentDto[]> {
   const res = await api.get('/v1/documents/', { params });
   return res.data as DocumentDto[];
