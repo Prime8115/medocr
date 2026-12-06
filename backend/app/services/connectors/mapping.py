@@ -94,6 +94,7 @@ def flatten_rows(payload: dict) -> List[Dict[str, str]]:
         # a custom column list; no ready-made profile changes shape.
         header["invoice_net_amount"] = header["final_amount"]   # each line has its own net_amount
         header["round_off"] = _v(inv.get("round_off"))
+        header["tcs_amount"] = _v(inv.get("tcs_amount"))   # included in final_amount
         # A credit note or challan must not be imported as a purchase unseen.
         header["document_kind"] = (payload.get("meta") or {}).get("document_kind") or ""
         invoice_no = _v(inv.get("invoice_no"))
