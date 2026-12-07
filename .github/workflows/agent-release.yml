@@ -1,0 +1,70 @@
+name: Desktop agent release
+
+# Builds desktop-agent/agent.py into one Windows agent.exe, checks it starts,
+# and - when run by hand - publishes it as a GitHub Release with its SHA-256.
+# The server's AGENT_DOWNLOAD_URL / AGENT_SHA256 point at that release, and
+# `agent --update` installs it only when the checksum matches. A published
+# release is never replaced: bump AGENT_VERSION in agent.py for a new one.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - desktop-agent/**
+      - .github/workflows/agent-release.yml
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Read the version
+        run: |
+          VERSION=$(python -c "import re;print(re.search(r'AGENT_VERSION = \"([0-9.]+)\"', open('desktop-agent/agent.py').read()).group(1))")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "NAME=mediscan-agent-$VERSION" >> "$GITHUB_ENV"
+          echo "Agent $VERSION"
+      - name: Build agent.exe
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r desktop-agent/requirements.txt pyinstaller==6.11.1
+          python -m PyInstaller --onefile --name "$NAME" desktop-agent/agent.py
+      - name: The built agent starts and says its version
+        run: |
+          OUT=$("./dist/$NAME.exe" --version)
+          echo "$OUT"
+          test "$OUT" = "MediScan Agent $VERSION"
+      - name: Checksum
+        run: |
+          cd dist
+          sha256sum "$NAME.exe" | cut -d' ' -f1 > "$NAME.exe.sha256"
+          echo "SHA-256: $(cat "$NAME.exe.sha256")"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.NAME }}
+          path: |
+            dist/${{ env.NAME }}.exe
+            dist/${{ env.NAME }}.exe.sha256
+      - name: Publish the release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="agent-v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::$TAG is already published and its checksum is pinned on servers. Bump AGENT_VERSION in desktop-agent/agent.py for a new release."
+            exit 1
+          fi
+          gh release create "$TAG" "dist/$NAME.exe" "dist/$NAME.exe.sha256" \
+            --target "$GITHUB_SHA" \
+            --title "MediScan Desktop Agent $VERSION" \
+            --notes "Windows build of desktop-agent/agent.py $VERSION. SHA-256: $(cat dist/$NAME.exe.sha256). Shop PCs install it with \`agent --update\`, which checks this checksum; see desktop-agent/README.md."

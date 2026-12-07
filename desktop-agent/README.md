@@ -76,8 +76,17 @@ changed if it does not match), and installs it: `agent.py` is replaced in place;
 `agent.exe` cannot replace itself while running, so the new release is saved
 beside it as `agent-<version>.exe` - point the Scheduled Task at it and restart.
 
-The server publishes the release with `AGENT_LATEST_VERSION`,
-`AGENT_DOWNLOAD_URL` and `AGENT_SHA256`.
+### Publishing a release
+
+1. Bump `AGENT_VERSION` in `agent.py` (a published release is never replaced).
+2. Run the **Desktop agent release** workflow (Actions tab). It builds
+   `mediscan-agent-<version>.exe` on Windows, checks it starts, and publishes it
+   as the GitHub Release `agent-v<version>` with its `.sha256`.
+3. Pin that checksum in `backend/app/services/agent_release.py` (`PUBLISHED`)
+   and set `AGENT_LATEST_VERSION`; once deployed, agents are offered it.
+
+An install hosting its own build sets `AGENT_DOWNLOAD_URL` and `AGENT_SHA256`
+instead.
 
 ## Security notes
 

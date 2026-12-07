@@ -104,3 +104,21 @@ def test_an_update_is_installed_only_when_its_checksum_matches(tmp_path, monkeyp
         with pytest.raises(RuntimeError, match="checksum"):
             agent.install_update(cfg, target=str(target))
         assert target.read_text() == "old"
+
+
+def test_the_published_release_is_offered_with_its_pinned_checksum(monkeypatch):
+    from app.services import agent_release
+
+    monkeypatch.setattr(settings, "agent_download_url", None)
+    monkeypatch.setattr(settings, "agent_sha256", None)
+    monkeypatch.setattr(settings, "agent_latest_version", "9.9.9")
+    monkeypatch.setattr(agent_release, "PUBLISHED", {})
+    assert agent_release.download_url() is None and agent_release.sha256() is None   # nothing to install yet
+    monkeypatch.setattr(agent_release, "PUBLISHED", {"9.9.9": "cd" * 32})
+    assert agent_release.download_url() == \
+        "https://github.com/Prime8115/medocr/releases/download/agent-v9.9.9/mediscan-agent-9.9.9.exe"
+    assert agent_release.sha256() == "cd" * 32
+    # An install's own mirror wins.
+    monkeypatch.setattr(settings, "agent_download_url", "https://mirror.example.com/agent.exe")
+    monkeypatch.setattr(settings, "agent_sha256", "ef" * 32)
+    assert agent_release.download_url() == "https://mirror.example.com/agent.exe" and agent_release.sha256() == "ef" * 32

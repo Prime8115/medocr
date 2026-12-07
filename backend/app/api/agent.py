@@ -15,6 +15,7 @@ from app.models.connector import Connector
 from app.models.push_delivery import PushDelivery
 from app.models.document import Document
 from app.schemas.connector import AgentDelivery, AgentPairRequest, AgentToken
+from app.services import agent_release
 from app.services.connectors.base import SUCCESS
 from app.services.connectors.service import is_manual_tally
 
@@ -100,7 +101,7 @@ def agent_version(connector: Connector = Depends(get_agent_connector),
     """The release this agent should run, and where to get it."""
     return {"latest": settings.agent_latest_version, "running": x_mediscan_agent_version,
             "update_available": update_available(x_mediscan_agent_version),
-            "download_url": settings.agent_download_url, "sha256": settings.agent_sha256}
+            "download_url": agent_release.download_url(), "sha256": agent_release.sha256()}
 
 
 @router.get("/deliveries", response_model=list[AgentDelivery])
