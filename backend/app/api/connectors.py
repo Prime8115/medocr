@@ -27,6 +27,7 @@ from app.schemas.connector import (
     DeliveryOut,
 )
 from app.services.connectors.registry import CONNECTOR_TYPES, build_connector
+from app.services import agent_release
 from app.services.connectors import mapping
 from app.services.connectors.webhook import WebhookURLError, check_webhook_url, explain
 
@@ -56,7 +57,7 @@ def connector_options(user: User = Depends(get_current_user)):
         "profile_columns": {name: prof.get("invoice", []) for name, prof in mapping.PROFILES.items()},
         # The desktop agent release shop PCs should run, and where to get it.
         "agent_latest_version": settings.agent_latest_version,
-        "agent_download_url": settings.agent_download_url,
+        "agent_download_url": agent_release.download_url(),
     }
 
 
