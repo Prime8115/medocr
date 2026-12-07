@@ -122,3 +122,12 @@ def test_the_published_release_is_offered_with_its_pinned_checksum(monkeypatch):
     monkeypatch.setattr(settings, "agent_download_url", "https://mirror.example.com/agent.exe")
     monkeypatch.setattr(settings, "agent_sha256", "ef" * 32)
     assert agent_release.download_url() == "https://mirror.example.com/agent.exe" and agent_release.sha256() == "ef" * 32
+
+
+def test_the_current_release_is_pinned():
+    import re
+
+    from app.services import agent_release
+
+    assert settings.agent_latest_version in agent_release.PUBLISHED
+    assert all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in agent_release.PUBLISHED.values())
