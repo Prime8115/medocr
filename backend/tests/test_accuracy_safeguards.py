@@ -191,7 +191,7 @@ def test_long_invoice_with_ambiguous_or_missing_line_page_abstains(monkeypatch):
     monkeypatch.setattr(pdf_utils, "page_count", lambda _: 4)
     monkeypatch.setattr(pdf_utils, "split_pdf", lambda *_: [b"1", b"2", b"3", b"4"])
     fields = {"line_items": [{"description": {"value": "MEDICINE"}, "batch_no": {"value": "B123"}}]}
-    for texts in (["", "", "", ""], ["", "MEDICINE B123", "MEDICINE B123", ""]):
+    for texts in (["", "", "", ""], ["", "MEDICINE B123 qty 5", "MEDICINE B123 qty 9 more", ""]):
         monkeypatch.setattr(pdf_utils, "extract_text_pages", lambda _, result=texts: result)
         with pytest.raises(recheck.RecheckError, match="safely locate"):
             recheck._pages(b"pdf", "application/pdf", fields, "line_items[0].ptr")

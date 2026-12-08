@@ -236,7 +236,10 @@ def printed_on_page(value: str, kind: str, page_text: str) -> bool:
             return False
         if not want.is_finite():
             return False
-        for figure in re.findall(r"(?<![\w.])[+-]?\d[\d,]*(?:\.\d+)?(?![\w.])", page_text):
+        # Some PDFs run an amount straight into the next word ("6,02,989.00NET
+        # INVOICE VALUE"). A figure with decimals may be followed by letters;
+        # never by another digit or point, so 243787.501 is not 243787.50.
+        for figure in re.findall(r"(?<![\w.])[+-]?\d[\d,]*(?:\.\d+(?![\d.])|(?![\w.]))", page_text):
             try:
                 if Decimal(figure.replace(",", "")) == want:
                     return True
@@ -391,6 +394,52 @@ def _verified_pdf_value(fields: dict, path: str, file_bytes: bytes,
         return None
 
 
+_PICK_PAGE = ("Cannot safely locate this {what} on this long invoice. Open \"View source pages\", "
+              "choose the page that shows it, tap \"Use this page for rechecks\", then Recheck again.")
+
+
+def _line_page(item: dict, key: str, texts: List[str]) -> Optional[int]:
+    """The page (0-based) that prints this line, or None when it is not clear.
+
+    The line is looked for by what identifies it on the paper - name, batch,
+    product code and amount - leaving out the field being rechecked. The page
+    printing most of them wins, so a misread or wrapped name, or an amount the
+    PDF glued to the next cell, does not lose the line; but at least one must
+    be the name, batch or code, as an amount alone can be printed anywhere.
+    When several pages print it equally well, they must be printed copies of
+    one page (Original, Duplicate, ...); the first copy is used. Otherwise no
+    page is guessed.
+    """
+    from app.services.ocr.invoice_parser import _page_signature
+
+    marks = []
+    for field, kind in (("description", "name"), ("batch_no", "text"), ("product_code", "text"),
+                        ("amount", "money")):
+        value = _leaf(item, field)
+        if field == key or not value:
+            continue
+        if kind == "money":
+            amount = _money(item.get(field))
+            if amount is None or amount == 0:
+                continue
+        elif len(_squash(value)) < (4 if field == "description" else 3):
+            continue
+        marks.append((value, kind))
+    if not marks:
+        return None
+    found = [[printed_on_page(value, kind, text) for value, kind in marks] for text in texts]
+    scores = [sum(hits) for hits in found]
+    best = max(scores, default=0)
+    if best == 0:
+        return None
+    top = [n for n, score in enumerate(scores) if score == best]
+    if not any(hit and kind != "money" for hit, (_, kind) in zip(found[top[0]], marks)):
+        return None   # an amount alone can be printed anywhere on a bill
+    if len(top) > 1 and len({_page_signature(texts[n]) for n in top}) > 1:
+        return None   # the same product on different pages: not a copy
+    return top[0]
+
+
 def _pages(file_bytes: bytes, content_type: str, fields: dict, path: str) -> Tuple[bytes, str]:
     """Show the whole short bill or a uniquely located line on a long bill.
 
@@ -410,14 +459,10 @@ def _pages(file_bytes: bytes, content_type: str, fields: dict, path: str) -> Tup
         m = _PATH.match(path)
         if m and m.group(3) is not None:
             item = (fields.get("line_items") or [])[int(m.group(3))] or {}
-            key = m.group(4)
-            marks = [_leaf(item, k) for k in ("batch_no", "description", "product_code") if k != key]
-            texts = extract_text_pages(file_bytes)
-            marks = [mark for mark in marks if len(_squash(mark)) >= 4]
-            matches = [n for n, text in enumerate(texts)
-                       if marks and all(printed_on_page(mark, "text", text) for mark in marks)]
-            if len(matches) == 1:
-                return pages[matches[0]], content_type
+            page = _line_page(item, m.group(4), extract_text_pages(file_bytes))
+            if page is not None:
+                return pages[page], content_type
+            raise RecheckError(_PICK_PAGE.format(what="line"))
         elif m and m.group(1) in ("supplier", "bill_to", "ship_to"):
             # A party's name, GSTIN, PAN and address head the bill: page 1.
             return pages[0], content_type
@@ -433,8 +478,11 @@ def _pages(file_bytes: bytes, content_type: str, fields: dict, path: str) -> Tup
             found = [n for n, text in enumerate(texts) if current and printed_on_page(current, "money", text)]
             if found:
                 return pages[found[0]], content_type
-        raise RecheckError("Cannot safely locate this field on this long invoice. "
-                           "Check the original page manually; no first-page guess was made.")
+            if not any(text.strip() for text in texts):
+                # A scan has no text to search; its totals are printed at the
+                # foot of the bill, on the last page.
+                return pages[-1], content_type
+        raise RecheckError(_PICK_PAGE.format(what="field"))
     except RecheckError:
         raise
     except Exception as exc:  # noqa: BLE001
