@@ -59,6 +59,8 @@ export interface ShopProfile {
   stated: string[];
   /** The owner's consent for corrections to improve the reader for every shop. */
   share_corrections?: boolean;
+  /** Corrections teach supplier rules only once the bill is approved. */
+  learn_after_approval?: boolean;
 }
 
 export async function getShop(): Promise<ShopProfile> {
@@ -69,6 +71,11 @@ export async function getShop(): Promise<ShopProfile> {
 export async function setShopGstins(gstins: string[]): Promise<string[]> {
   const res = await api.put('/v1/auth/shop/gstins', { gstins });
   return (res.data as { gstins: string[] }).gstins;
+}
+
+export async function setLearnAfterApproval(afterApproval: boolean): Promise<boolean> {
+  const res = await api.put('/v1/auth/shop/learning', { after_approval: afterApproval });
+  return (res.data as { learn_after_approval: boolean }).learn_after_approval;
 }
 
 export async function setShareCorrections(share: boolean): Promise<boolean> {

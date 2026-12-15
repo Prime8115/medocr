@@ -9,14 +9,18 @@ import * as authApi from '../api/auth';
 vi.mock('../api/org', async (importOriginal) => {
   const real = await importOriginal<typeof import('../api/org')>();
   return { ...real, getOrg: vi.fn(), listOrgUsers: vi.fn(), listWorkspaces: vi.fn(), addOrgUser: vi.fn(),
-    changeOrgUser: vi.fn(), addWorkspace: vi.fn(), renameWorkspace: vi.fn(), setOrgUserPassword: vi.fn() };
+    changeOrgUser: vi.fn(), addWorkspace: vi.fn(), renameWorkspace: vi.fn(), setOrgUserPassword: vi.fn(),
+    listApiKeys: vi.fn().mockResolvedValue([]), createApiKey: vi.fn(), revokeApiKey: vi.fn() };
 });
 vi.mock('../api/auth', async (importOriginal) => {
   const real = await importOriginal<typeof import('../api/auth')>();
   return { ...real, switchWorkspace: vi.fn() };
 });
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(orgApi.listApiKeys).mockResolvedValue([]);
+});
 
 const summary = {
   id: 'o1', name: 'Eastern Agencies', plan: 'growth', plan_label: 'Growth', seats_used: 2, seats_allowed: 5,

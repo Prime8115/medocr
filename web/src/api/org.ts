@@ -81,6 +81,32 @@ export async function renameWorkspace(id: string, name: string): Promise<Workspa
   return (await api.patch(`/v1/org/workspaces/${id}`, { name })).data as Workspace;
 }
 
+/** A key another program (MRBuddy, say) uses for the invoice API, for one workspace. */
+export interface ApiKey {
+  id: string;
+  name: string;
+  prefix: string;
+  workspace_id: string;
+  workspace_name: string | null;
+  created_at: string | null;
+  last_used_at: string | null;
+  revoked: boolean;
+  /** Only in the response that made it: shown once. */
+  key?: string;
+}
+
+export async function listApiKeys(): Promise<ApiKey[]> {
+  return (await api.get('/v1/org/api-keys')).data as ApiKey[];
+}
+
+export async function createApiKey(name: string, workspaceId: string): Promise<ApiKey> {
+  return (await api.post('/v1/org/api-keys', { name, workspace_id: workspaceId })).data as ApiKey;
+}
+
+export async function revokeApiKey(id: string): Promise<void> {
+  await api.delete(`/v1/org/api-keys/${id}`);
+}
+
 // --- platform admin ---------------------------------------------------------------
 
 export async function listOrgs(): Promise<OrgSummary[]> {

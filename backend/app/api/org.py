@@ -223,3 +223,52 @@ def rename_workspace(workspace_id: str, body: WorkspaceIn, db: Session = Depends
     _audit(db, user, "org.workspace_renamed", shop.id, old=old, new=shop.name)
     db.commit()
     return _workspace_out(db, shop)
+
+
+# --- API keys: another program's access to one workspace (docs/INVOICE_API.md) -----
+
+class ApiKeyIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    workspace_id: str
+
+
+@router.get("/api-keys")
+def list_api_keys(db: Session = Depends(get_db), user: User = Depends(require_owner)):
+    from app.models.api_key import ApiKey
+    from app.services import api_keys
+
+    org = _org(db, user)
+    names = {s.id: s.name for s in db.query(Shop).filter(Shop.org_id == org.id)}
+    keys = (db.query(ApiKey).filter(ApiKey.org_id == org.id, ApiKey.revoked_at.is_(None))
+            .order_by(ApiKey.created_at.desc()).all())
+    return [api_keys.view(k, names.get(k.shop_id)) for k in keys]
+
+
+@router.post("/api-keys", status_code=201)
+def create_api_key(body: ApiKeyIn, db: Session = Depends(get_db), user: User = Depends(require_owner)):
+    """A key for one workspace, acting for the admin who makes it. The key is
+    in this response only; it cannot be shown again."""
+    from app.services import api_keys
+
+    org = _org(db, user)
+    [workspace_id] = _workspaces_in_org(db, org, [body.workspace_id])
+    record, key = api_keys.create(db, org.id, workspace_id, user.id, body.name)
+    _audit(db, user, "org.api_key_created", record.id, name=record.name, workspace_id=workspace_id)
+    db.commit()
+    shop = db.get(Shop, workspace_id)
+    return {**api_keys.view(record, shop.name if shop else None), "key": key}
+
+
+@router.delete("/api-keys/{key_id}")
+def revoke_api_key(key_id: str, db: Session = Depends(get_db), user: User = Depends(require_owner)):
+    from app.models.api_key import ApiKey
+    from app.services import api_keys
+
+    org = _org(db, user)
+    record = db.query(ApiKey).filter(ApiKey.id == key_id, ApiKey.org_id == org.id).first()
+    if not record:
+        raise HTTPException(status_code=404, detail="API key not found.")
+    api_keys.revoke(record)
+    _audit(db, user, "org.api_key_revoked", record.id, name=record.name)
+    db.commit()
+    return {"revoked": True}
