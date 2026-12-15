@@ -10,7 +10,8 @@ vi.mock('../api/org', async (importOriginal) => {
   const real = await importOriginal<typeof import('../api/org')>();
   return { ...real, getOrg: vi.fn(), listOrgUsers: vi.fn(), listWorkspaces: vi.fn(), addOrgUser: vi.fn(),
     changeOrgUser: vi.fn(), addWorkspace: vi.fn(), renameWorkspace: vi.fn(), setOrgUserPassword: vi.fn(),
-    listApiKeys: vi.fn().mockResolvedValue([]), createApiKey: vi.fn(), revokeApiKey: vi.fn() };
+    listApiKeys: vi.fn().mockResolvedValue([]), createApiKey: vi.fn(), revokeApiKey: vi.fn(),
+    listCompanies: vi.fn().mockResolvedValue([]) };
 });
 vi.mock('../api/auth', async (importOriginal) => {
   const real = await importOriginal<typeof import('../api/auth')>();
@@ -20,6 +21,7 @@ vi.mock('../api/auth', async (importOriginal) => {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(orgApi.listApiKeys).mockResolvedValue([]);
+  vi.mocked(orgApi.listCompanies).mockResolvedValue([]);
 });
 
 const summary = {

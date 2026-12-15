@@ -28,6 +28,8 @@ export interface OrgSummary {
   /** The ERP partner this organisation is a client of, if any. */
   partner_id?: string | null;
   partner_name?: string | null;
+  /** The software this organisation uses, set by its partner. */
+  software?: { id: string; code: string; name: string }[];
 }
 
 export type OrgRole = 'owner' | 'staff';
@@ -47,6 +49,60 @@ export interface Workspace {
   id: string;
   name: string;
   member_count: number;
+  company_id?: string | null;
+}
+
+/** A client company with its locations (workspaces). */
+export interface Company {
+  id: string;
+  name: string;
+  gstin: string | null;
+  pan: string | null;
+  address: string | null;
+  is_active: boolean;
+  locations: { id: string; name: string; erp_ref: string | null; customers: number }[];
+}
+
+export interface Customer {
+  id: string;
+  location_id: string;
+  name: string;
+  code: string | null;
+  gstin: string | null;
+  mobile: string | null;
+  email: string | null;
+  address: string | null;
+  is_active: boolean;
+}
+
+export type CustomerInput = Partial<Omit<Customer, 'id' | 'location_id'>>;
+
+export async function listCompanies(): Promise<Company[]> {
+  return (await api.get('/v1/org/companies')).data as Company[];
+}
+
+export async function addCompany(body: { name: string; gstin?: string | null; pan?: string | null; address?: string | null }): Promise<Company> {
+  return (await api.post('/v1/org/companies', body)).data as Company;
+}
+
+export async function changeCompany(id: string, body: { name?: string; gstin?: string | null; pan?: string | null; address?: string | null; is_active?: boolean }): Promise<Company> {
+  return (await api.patch(`/v1/org/companies/${id}`, body)).data as Company;
+}
+
+export async function moveWorkspace(workspaceId: string, companyId: string): Promise<Workspace> {
+  return (await api.put(`/v1/org/workspaces/${workspaceId}/company`, { company_id: companyId })).data as Workspace;
+}
+
+export async function listCustomers(workspaceId: string, includeInactive = false): Promise<Customer[]> {
+  return (await api.get(`/v1/org/workspaces/${workspaceId}/customers`, { params: { include_inactive: includeInactive } })).data as Customer[];
+}
+
+export async function addCustomer(workspaceId: string, body: CustomerInput): Promise<Customer> {
+  return (await api.post(`/v1/org/workspaces/${workspaceId}/customers`, body)).data as Customer;
+}
+
+export async function changeCustomer(id: string, body: CustomerInput): Promise<Customer> {
+  return (await api.patch(`/v1/org/customers/${id}`, body)).data as Customer;
 }
 
 export async function getOrg(): Promise<OrgSummary> {

@@ -19,6 +19,10 @@ class Partner(Base, TimestampMixin):
     id = Column(String(32), primary_key=True, default=gen_uuid)
     name = Column(String(255), nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
+    # Who to talk to at the partner (the registration screen).
+    contact_person = Column(String(255), nullable=True)
+    email = Column(String(255), nullable=True)
+    mobile = Column(String(20), nullable=True)
     # The partner's ERP receiver: {"url": ..., "profile": ...}. The URL may
     # carry {erp_ref} and {workspace_id}, filled in per client workspace.
     connection = Column(JSON, default=dict)

@@ -6,7 +6,7 @@ import * as partnerApi from '../api/partner';
 
 vi.mock('../api/partner', async (importOriginal) => {
   const real = await importOriginal<typeof import('../api/partner')>();
-  return { ...real, getPartner: vi.fn(), listClients: vi.fn(), partnerPlans: vi.fn(), partnerAnalytics: vi.fn(),
+  return { ...real, getPartner: vi.fn(), listClients: vi.fn(), listSoftware: vi.fn().mockResolvedValue([]), partnerPlans: vi.fn(), partnerAnalytics: vi.fn(),
     setReceiver: vi.fn(), createClient: vi.fn(), setClientActive: vi.fn(), setErpRef: vi.fn(), connectClient: vi.fn() };
 });
 
@@ -22,6 +22,7 @@ const krush = {
 };
 
 function setUp() {
+  vi.mocked(partnerApi.listSoftware).mockResolvedValue([]);
   vi.mocked(partnerApi.getPartner).mockResolvedValue(partner);
   vi.mocked(partnerApi.listClients).mockResolvedValue([krush]);
   vi.mocked(partnerApi.partnerPlans).mockResolvedValue({ growth: { label: 'Growth', users: 5, workspaces: 3 } });

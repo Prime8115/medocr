@@ -45,7 +45,10 @@ def create_org(db: Session, *, name: str, plan: str, valid_until: Optional[date]
     org = Organization(name=name.strip(), plan=plan, valid_until=valid_until, is_active=True, partner_id=partner_id)
     db.add(org)
     db.flush()
-    shop = Shop(name=(workspace_name or name).strip(), org_id=org.id, erp_ref=(erp_ref or "").strip() or None)
+    from app.services.hierarchy import first_company
+
+    shop = Shop(name=(workspace_name or name).strip(), org_id=org.id, erp_ref=(erp_ref or "").strip() or None,
+                company_id=first_company(db, org).id)
     db.add(shop)
     db.flush()
     admin = User(email=email, hashed_password=hash_password(admin_password), role=licensing.ADMIN,
@@ -136,9 +139,13 @@ def client_row(db: Session, partner: Partner, org: Organization) -> dict:
              .order_by(User.created_at).first())
     row["admin_email"] = admin.email if admin else None
     row["workspaces"] = [{
-        "id": shop.id, "name": shop.name, "erp_ref": shop.erp_ref,
+        "id": shop.id, "name": shop.name, "erp_ref": shop.erp_ref, "company_id": shop.company_id,
         "connected": partner_connection(db, partner, shop) is not None,
     } for shop in sorted(org.workspaces, key=lambda s: s.name or "")]
+    from app.services.hierarchy import companies_view, software_of_client
+
+    row["software_ids"] = [p.id for p in software_of_client(db, org)]
+    row["companies"] = [{k: c[k] for k in ("id", "name", "gstin", "is_active")} for c in companies_view(db, org)]
     return row
 
 
@@ -150,5 +157,6 @@ def clients(db: Session, partner: Partner) -> List[Organization]:
 def summary(partner: Partner) -> dict:
     connection = partner.connection or {}
     return {"id": partner.id, "name": partner.name, "is_active": bool(partner.is_active),
+            "contact_person": partner.contact_person, "email": partner.email, "mobile": partner.mobile,
             "receiver_url": connection.get("url"), "profile": connection.get("profile"),
             "has_secret": bool(partner.secret_ref), "clients": len(partner.organizations)}

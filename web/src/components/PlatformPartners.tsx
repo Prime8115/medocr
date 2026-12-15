@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { Handshake, Plus, X } from 'lucide-react';
 
 import { reason } from '../api/org';
-import { changePartner, createPartner, grantPartnerAdmin, listPartners, revokePartnerAdmin, type PlatformPartner } from '../api/partner';
+import { changePartner, createPartner, grantPartnerAdmin, listPartners, revokePartnerAdmin, type NewPartner, type PlatformPartner } from '../api/partner';
+
+const BLANK = { name: '', contact_person: '', email: '', mobile: '', admin_email: '', admin_password: '' };
 
 /**
  * MediScan's platform admin: ERP partners and who administers each
@@ -11,7 +13,7 @@ import { changePartner, createPartner, grantPartnerAdmin, listPartners, revokePa
 export default function PlatformPartners() {
   const [partners, setPartners] = useState<PlatformPartner[]>([]);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
-  const [name, setName] = useState('');
+  const [form, setForm] = useState(BLANK);
   const [grant, setGrant] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => setPartners(await listPartners()), []);
@@ -44,14 +46,31 @@ export default function PlatformPartners() {
         <div role="status" style={{ marginBottom: 12, color: message.ok ? 'var(--success, #4ade80)' : 'var(--danger)' }}>{message.text}</div>
       )}
 
-      <form className="glass-card" style={{ marginBottom: 16, display: 'flex', gap: 8, flexWrap: 'wrap' }}
+      <form className="glass-card" style={{ marginBottom: 16 }}
         onSubmit={async (e) => {
           e.preventDefault();
-          if (await run(() => createPartner(name.trim()), `${name.trim()} added.`)) setName('');
+          const body: NewPartner = Object.fromEntries(
+            Object.entries(form).map(([k, v]) => [k, (v ?? '').trim() || null]),
+          ) as unknown as NewPartner;
+          body.name = form.name.trim();
+          if (await run(() => createPartner(body), `${body.name} registered.`)) setForm(BLANK);
         }}>
-        <input className="field-input" style={{ flex: '1 1 240px' }} aria-label="Partner name" placeholder="Partner name, e.g. SohamERP"
-          required value={name} onChange={(e) => setName(e.target.value)} />
-        <button className="btn-primary" type="submit"><Plus size={16} /> Add partner</button>
+        <h3 style={{ marginTop: 0 }}>Register a partner</h3>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+          <label>Partner name<input className="field-input" required placeholder="Soham ERP Solutions"
+            value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+          <label>Contact person<input className="field-input" value={form.contact_person}
+            onChange={(e) => setForm({ ...form, contact_person: e.target.value })} /></label>
+          <label>Email<input className="field-input" type="email" value={form.email}
+            onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
+          <label>Mobile<input className="field-input" type="tel" value={form.mobile}
+            onChange={(e) => setForm({ ...form, mobile: e.target.value })} /></label>
+          <label>First admin's email (optional)<input className="field-input" type="email" value={form.admin_email}
+            onChange={(e) => setForm({ ...form, admin_email: e.target.value })} /></label>
+          <label>Admin password (for a new login)<input className="field-input" type="password" minLength={8}
+            value={form.admin_password} onChange={(e) => setForm({ ...form, admin_password: e.target.value })} /></label>
+        </div>
+        <button className="btn-primary" type="submit" style={{ marginTop: 12 }}><Plus size={16} /> Register partner</button>
       </form>
 
       <div className="glass-card" style={{ padding: 0, overflowX: 'auto' }}>
@@ -67,7 +86,14 @@ export default function PlatformPartners() {
             )}
             {partners.map((p) => (
               <tr key={p.id} style={{ borderTop: '1px solid var(--border-glass)', verticalAlign: 'top' }}>
-                <td style={{ padding: '10px 20px' }}>{p.name}</td>
+                <td style={{ padding: '10px 20px' }}>
+                  {p.name}
+                  {(p.contact_person || p.email || p.mobile) && (
+                    <div className="text-muted" style={{ fontSize: 12 }}>
+                      {[p.contact_person, p.email, p.mobile].filter(Boolean).join(' · ')}
+                    </div>
+                  )}
+                </td>
                 <td style={{ paddingTop: 10 }}>{p.clients}</td>
                 <td style={{ paddingTop: 10, fontSize: 12, wordBreak: 'break-all', maxWidth: 260 }}>
                   {p.receiver_url ?? <span className="text-muted">Not set</span>}

@@ -17,6 +17,7 @@ import {
   type Workspace,
 } from '../api/org';
 import ApiKeys from './ApiKeys';
+import OrgStructure from './OrgStructure';
 
 const ROLE_LABEL: Record<OrgRole, string> = { owner: 'Admin', staff: 'Member' };
 
@@ -94,6 +95,12 @@ export default function Organization() {
             {org.valid_until ?? 'No expiry'}{org.expired ? ' (expired)' : ''}
           </div>
         </div>
+        {(org.software ?? []).length > 0 && (
+          <div>
+            <div className="text-muted" style={{ fontSize: 12 }}>Software</div>
+            <div style={{ fontSize: 16 }}>{(org.software ?? []).map((p) => p.name).join(', ')}</div>
+          </div>
+        )}
         {!org.is_active && <span className="badge badge-failed">Inactive</span>}
       </div>
       {(org.expired || org.over_limit) && (
@@ -234,6 +241,7 @@ export default function Organization() {
             )}
           </div>
 
+          <OrgStructure admin onWorkspacesChanged={() => { load().catch(() => undefined); }} />
           <ApiKeys workspaces={spaces} />
         </>
       )}
@@ -242,6 +250,7 @@ export default function Organization() {
           Your workspaces: {spaces.map((s) => s.name).join(', ') || '—'}. Ask your organisation's admin to change access.
         </div>
       )}
+      {!org.is_admin && <OrgStructure admin={false} />}
     </div>
   );
 }

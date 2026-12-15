@@ -132,6 +132,185 @@ def create_client(body: NewClient, db: Session = Depends(get_db), ctx=Depends(re
     return partners.client_row(db, partner, org)
 
 
+# --- software products and the structure of each client (docs/HIERARCHY.md) -----------
+
+class SoftwareIn(BaseModel):
+    code: Optional[str] = Field(None, max_length=64)
+    name: Optional[str] = Field(None, max_length=255)
+    description: Optional[str] = Field(None, max_length=2000)
+    is_active: Optional[bool] = None
+
+
+class ClientSoftwareIn(BaseModel):
+    software_ids: List[str] = []
+
+
+class ClientCompanyIn(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    gstin: Optional[str] = Field(None, max_length=20)
+    pan: Optional[str] = Field(None, max_length=12)
+    address: Optional[str] = Field(None, max_length=2000)
+
+
+class ClientLocationIn(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    company_id: Optional[str] = None
+    erp_ref: Optional[str] = Field(None, max_length=128)
+
+
+def _hierarchy_fail(exc):
+    raise HTTPException(status_code=422, detail=str(exc))
+
+
+def _software(db: Session, partner: Partner, software_id: str):
+    from app.models.hierarchy import SoftwareProduct
+
+    product = db.get(SoftwareProduct, software_id)
+    if product is None or product.partner_id != partner.id:
+        raise HTTPException(status_code=404, detail="Software product not found.")
+    return product
+
+
+@router.get("/software")
+def list_software(db: Session = Depends(get_db), ctx=Depends(require_partner_admin)):
+    """The partner's software products, with how many clients use each."""
+    from app.models.hierarchy import ClientSoftware, SoftwareProduct
+    from app.services.hierarchy import software_view
+
+    _user, partner = ctx
+    counts = dict(db.query(ClientSoftware.software_id, func.count(ClientSoftware.id))
+                  .group_by(ClientSoftware.software_id).all())
+    products = (db.query(SoftwareProduct).filter(SoftwareProduct.partner_id == partner.id)
+                .order_by(SoftwareProduct.name).all())
+    return [software_view(p, counts.get(p.id, 0)) for p in products]
+
+
+@router.post("/software", status_code=201)
+def add_software(body: SoftwareIn, db: Session = Depends(get_db), ctx=Depends(require_partner_admin)):
+    from app.models.hierarchy import SoftwareProduct
+    from app.services.hierarchy import HierarchyError, check_code, clean, software_view
+
+    user, partner = ctx
+    try:
+        code = check_code(body.code or body.name or "")
+        name = clean(body.name) or code
+    except HierarchyError as exc:
+        _hierarchy_fail(exc)
+    if db.query(SoftwareProduct).filter(SoftwareProduct.partner_id == partner.id,
+                                        SoftwareProduct.code == code).first():
+        raise HTTPException(status_code=409, detail=f"There is already a software product with code {code}.")
+    product = SoftwareProduct(partner_id=partner.id, code=code, name=name,
+                              description=clean(body.description), is_active=True)
+    db.add(product)
+    db.flush()
+    db.add(AuditLog(shop_id=user.shop_id, actor_id=user.id, action="partner.software_added", target=product.id,
+                    detail={"code": code, "name": name}))
+    db.commit()
+    return software_view(product, 0)
+
+
+@router.patch("/software/{software_id}")
+def change_software(software_id: str, body: SoftwareIn, db: Session = Depends(get_db),
+                    ctx=Depends(require_partner_admin)):
+    """Rename, describe, or switch a product off. Its code stays: integrations use it."""
+    from app.services.hierarchy import HierarchyError, clean, software_view
+
+    user, partner = ctx
+    product = _software(db, partner, software_id)
+    given = body.model_fields_set
+    if "code" in given and body.code and body.code.strip().upper() != product.code:
+        raise HTTPException(status_code=422, detail="A product's code cannot change; integrations use it.")
+    if "name" in given:
+        name = clean(body.name)
+        if not name:
+            _hierarchy_fail(HierarchyError("A software product needs a name."))
+        product.name = name
+    if "description" in given:
+        product.description = clean(body.description)
+    if "is_active" in given and body.is_active is not None:
+        product.is_active = bool(body.is_active)
+    db.add(AuditLog(shop_id=user.shop_id, actor_id=user.id, action="partner.software_changed", target=product.id,
+                    detail={k: getattr(product, k) for k in ("name", "is_active")}))
+    db.commit()
+    return software_view(product)
+
+
+@router.put("/clients/{org_id}/software")
+def set_client_software(org_id: str, body: ClientSoftwareIn, db: Session = Depends(get_db),
+                        ctx=Depends(require_partner_admin)):
+    """The software this client uses: exactly the products listed."""
+    from app.services.hierarchy import HierarchyError, set_client_software as assign
+
+    user, partner = ctx
+    org = _client(db, partner, org_id)
+    try:
+        ids = assign(db, partner.id, org, body.software_ids)
+    except HierarchyError as exc:
+        _hierarchy_fail(exc)
+    db.add(AuditLog(shop_id=_audit_shop(org, user.shop_id), actor_id=user.id, action="partner.client_software_set",
+                    target=org.id, detail={"software_ids": ids}))
+    db.commit()
+    db.refresh(org)
+    return partners.client_row(db, partner, org)
+
+
+@router.post("/clients/{org_id}/companies", status_code=201)
+def add_client_company(org_id: str, body: ClientCompanyIn, db: Session = Depends(get_db),
+                       ctx=Depends(require_partner_admin)):
+    from app.models.hierarchy import Company
+    from app.services.hierarchy import HierarchyError, change_company
+
+    user, partner = ctx
+    org = _client(db, partner, org_id)
+    company = Company(org_id=org.id, name="", is_active=True)
+    try:
+        change_company(company, **body.model_dump(), is_active=None, given={"name", "gstin", "pan", "address"})
+    except HierarchyError as exc:
+        _hierarchy_fail(exc)
+    db.add(company)
+    db.flush()
+    db.add(AuditLog(shop_id=_audit_shop(org, user.shop_id), actor_id=user.id, action="partner.company_added",
+                    target=company.id, detail={"org": org.id, "name": company.name}))
+    db.commit()
+    db.refresh(org)
+    return partners.client_row(db, partner, org)
+
+
+@router.post("/clients/{org_id}/workspaces", status_code=201)
+def add_client_location(org_id: str, body: ClientLocationIn, db: Session = Depends(get_db),
+                        ctx=Depends(require_partner_admin)):
+    """A new location (workspace) for a client, under one of its companies,
+    within its plan - and connected to the partner's ERP when the receiver is set."""
+    from app.models.shop import Shop
+    from app.services.hierarchy import HierarchyError, company_of_org
+
+    user, partner = ctx
+    org = _client(db, partner, org_id)
+    try:
+        licensing.check_can_add_workspace(db, org)
+    except licensing.LicenceError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    try:
+        company = company_of_org(db, org, body.company_id)
+    except HierarchyError as exc:
+        _hierarchy_fail(exc)
+    shop = Shop(name=body.name.strip(), org_id=org.id, company_id=company.id,
+                erp_ref=(body.erp_ref or "").strip() or None)
+    db.add(shop)
+    db.flush()
+    if (partner.connection or {}).get("url"):
+        try:
+            partners.connect_workspace(db, partner, shop, user.id)
+        except partners.PartnerError as exc:
+            db.rollback()
+            _fail(exc)
+    db.add(AuditLog(shop_id=shop.id, actor_id=user.id, action="partner.workspace_added", target=shop.id,
+                    detail={"org": org.id, "name": shop.name, "company_id": company.id}))
+    db.commit()
+    db.refresh(org)
+    return partners.client_row(db, partner, org)
+
+
 @router.patch("/clients/{org_id}")
 def change_client(org_id: str, body: ClientChange, db: Session = Depends(get_db),
                   ctx=Depends(require_partner_admin)):
@@ -201,12 +380,31 @@ def partner_analytics(days: Optional[int] = Query(None, ge=1, le=analytics.MAX_D
 # --- MediScan's platform admin ---------------------------------------------
 
 class NewPartner(BaseModel):
+    """Partner registration: the partner, who to talk to, and - optionally -
+    its first admin, an existing user or a new login made here."""
     name: str = Field(min_length=1, max_length=255)
+    contact_person: Optional[str] = Field(None, max_length=255)
+    email: Optional[EmailStr] = None
+    mobile: Optional[str] = Field(None, max_length=20)
+    admin_email: Optional[EmailStr] = None
+    admin_password: Optional[str] = Field(None, min_length=8)
 
 
 class PartnerChange(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=255)
     is_active: Optional[bool] = None
+    contact_person: Optional[str] = Field(None, max_length=255)
+    email: Optional[EmailStr] = None
+    mobile: Optional[str] = Field(None, max_length=20)
+
+
+def _mobile(value: Optional[str]) -> Optional[str]:
+    import re
+
+    text = " ".join(str(value or "").split()) or None
+    if text and not re.fullmatch(r"\+?[0-9 -]{6,20}", text):
+        raise HTTPException(status_code=422, detail=f"Not a phone number: {text}")
+    return text
 
 
 class AdminGrant(BaseModel):
@@ -232,11 +430,35 @@ def list_partners(db: Session = Depends(get_db), _: User = Depends(require_platf
 
 @platform_router.post("", status_code=201)
 def create_partner(body: NewPartner, db: Session = Depends(get_db), me: User = Depends(require_platform_admin)):
-    partner = Partner(name=body.name.strip(), is_active=True, connection={})
+    partner = Partner(name=body.name.strip(), is_active=True, connection={},
+                      contact_person=" ".join((body.contact_person or "").split()) or None,
+                      email=str(body.email).lower() if body.email else None, mobile=_mobile(body.mobile))
     db.add(partner)
     db.flush()
+    admin = None
+    if body.admin_email:
+        email = str(body.admin_email).strip().lower()
+        admin = db.query(User).filter(func.lower(User.email) == email).first()
+        if admin is None:
+            if not body.admin_password:
+                db.rollback()
+                raise HTTPException(status_code=422, detail="No user with this email: give a password to make one.")
+            # The admin's own login: an organisation of their own, as every user has.
+            try:
+                org = partners.create_org(db, name=partner.name, plan=licensing.DEFAULT_PLAN, valid_until=None,
+                                          workspace_name=None, admin_email=email, admin_password=body.admin_password,
+                                          actor_id=me.id, action="platform.partner_admin_created")
+            except partners.PartnerError as exc:
+                db.rollback()
+                _fail(exc)
+            db.flush()
+            admin = db.query(User).filter(User.org_id == org.id).first()
+        elif admin.partner_id and admin.partner_id != partner.id:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="This user already administers another partner.")
+        admin.partner_id = partner.id
     db.add(AuditLog(shop_id=me.shop_id, actor_id=me.id, action="platform.partner_created", target=partner.id,
-                    detail={"name": partner.name}))
+                    detail={"name": partner.name, "admin": admin.email if admin else None}))
     db.commit()
     return _with_admins(db, partner)
 
@@ -252,6 +474,13 @@ def change_partner(partner_id: str, body: PartnerChange, db: Session = Depends(g
     if body.is_active is not None and body.is_active != partner.is_active:
         changed["is_active"] = body.is_active
         partner.is_active = body.is_active
+    given = body.model_fields_set
+    if "contact_person" in given:
+        changed["contact_person"] = partner.contact_person = " ".join((body.contact_person or "").split()) or None
+    if "email" in given:
+        changed["email"] = partner.email = str(body.email).lower() if body.email else None
+    if "mobile" in given:
+        changed["mobile"] = partner.mobile = _mobile(body.mobile)
     if changed:
         db.add(AuditLog(shop_id=me.shop_id, actor_id=me.id, action="platform.partner_changed",
                         target=partner.id, detail=changed))
