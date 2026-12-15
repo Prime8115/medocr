@@ -31,6 +31,26 @@ Priority: client override, then software default, then Field Master default. Eve
 kept with who made it, when, and the setting before and after (shown under each table; also
 `GET …/fields/history`).
 
+## How custom fields are read
+
+Without an extra AI call, so the free AI tier is not used up:
+
+- **Header field:** the value printed after one of its aliases, on the same line or alone on the line below. For
+  example, "P.O. Number: PO-2026-1052", "PO No. PO-2026-1052", or "Order Ref." with "PO/2026/77" on the next
+  line.
+- **Detail field:** each line's value in the column whose printed heading is one of its aliases (the reader
+  already keeps every column it has no field for, by its heading).
+- **Supplier's own words:** also tried, once learned (below).
+
+A value is taken only when it has the field's data type (a reference has a digit; a date is a date) and the
+labels lead to that one value. It arrives at 80% confidence for the reviewer to confirm; anything uncertain is
+left empty. Only the custom fields the bill's software enables are read.
+
+**Learning from approved corrections.** When a reviewer types a custom value and the bill is approved, the
+words printed in front of it ("Cust Order Ref"), or the column it sits in, are remembered for that supplier in
+that workspace. That supplier's next bill arrives filled in. The approved value is also added to the field's
+sample values in the Field Master. A correction that is never approved teaches nothing. No model is retrained.
+
 ## Which software a bill is for
 
 A client may use several software products. A bill is for:
