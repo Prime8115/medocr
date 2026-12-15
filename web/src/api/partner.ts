@@ -11,6 +11,9 @@ export interface PartnerSummary {
   profile: string | null;
   has_secret: boolean;
   clients: number;
+  contact_person?: string | null;
+  email?: string | null;
+  mobile?: string | null;
   /** Shown once, when a signing secret is made or rotated. */
   secret?: string | null;
   connections_updated?: number;
@@ -22,11 +25,31 @@ export interface ClientWorkspace {
   /** The ERP's own ID for this client workspace. */
   erp_ref: string | null;
   connected: boolean;
+  company_id?: string | null;
+}
+
+export interface ClientCompany {
+  id: string;
+  name: string;
+  gstin: string | null;
+  is_active: boolean;
+}
+
+/** One of the partner's software products (PDISPLUS, MRBuddy...). */
+export interface SoftwareProduct {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  is_active: boolean;
+  clients?: number;
 }
 
 /** One client organisation: its licence and workspaces - never its bills. */
 export interface PartnerClient extends OrgSummary {
   workspaces: ClientWorkspace[];
+  software_ids?: string[];
+  companies?: ClientCompany[];
 }
 
 export interface PartnerAnalytics {
@@ -70,6 +93,30 @@ export async function connectClient(orgId: string): Promise<PartnerClient> {
   return (await api.post(`/v1/partner/clients/${orgId}/connect`)).data as PartnerClient;
 }
 
+export async function listSoftware(): Promise<SoftwareProduct[]> {
+  return (await api.get('/v1/partner/software')).data as SoftwareProduct[];
+}
+
+export async function addSoftware(body: { code: string; name: string; description?: string | null }): Promise<SoftwareProduct> {
+  return (await api.post('/v1/partner/software', body)).data as SoftwareProduct;
+}
+
+export async function changeSoftware(id: string, body: { name?: string; description?: string | null; is_active?: boolean }): Promise<SoftwareProduct> {
+  return (await api.patch(`/v1/partner/software/${id}`, body)).data as SoftwareProduct;
+}
+
+export async function setClientSoftware(orgId: string, softwareIds: string[]): Promise<PartnerClient> {
+  return (await api.put(`/v1/partner/clients/${orgId}/software`, { software_ids: softwareIds })).data as PartnerClient;
+}
+
+export async function addClientCompany(orgId: string, body: { name: string; gstin?: string | null }): Promise<PartnerClient> {
+  return (await api.post(`/v1/partner/clients/${orgId}/companies`, body)).data as PartnerClient;
+}
+
+export async function addClientLocation(orgId: string, body: { name: string; company_id?: string; erp_ref?: string | null }): Promise<PartnerClient> {
+  return (await api.post(`/v1/partner/clients/${orgId}/workspaces`, body)).data as PartnerClient;
+}
+
 export async function partnerAnalytics(days = 30): Promise<PartnerAnalytics> {
   return (await api.get('/v1/partner/analytics', { params: { days } })).data as PartnerAnalytics;
 }
@@ -84,11 +131,20 @@ export async function listPartners(): Promise<PlatformPartner[]> {
   return (await api.get('/v1/platform/partners')).data as PlatformPartner[];
 }
 
-export async function createPartner(name: string): Promise<PlatformPartner> {
-  return (await api.post('/v1/platform/partners', { name })).data as PlatformPartner;
+export interface NewPartner {
+  name: string;
+  contact_person?: string | null;
+  email?: string | null;
+  mobile?: string | null;
+  admin_email?: string | null;
+  admin_password?: string | null;
 }
 
-export async function changePartner(id: string, body: { name?: string; is_active?: boolean }): Promise<PlatformPartner> {
+export async function createPartner(body: NewPartner): Promise<PlatformPartner> {
+  return (await api.post('/v1/platform/partners', body)).data as PlatformPartner;
+}
+
+export async function changePartner(id: string, body: { name?: string; is_active?: boolean; contact_person?: string | null; email?: string | null; mobile?: string | null }): Promise<PlatformPartner> {
   return (await api.patch(`/v1/platform/partners/${id}`, body)).data as PlatformPartner;
 }
 

@@ -32,7 +32,11 @@ def register(payload: UserCreate, db: Session = Depends(get_db)):
     org = Organization(name=payload.shop_name, plan=licensing.DEFAULT_PLAN, is_active=True)
     db.add(org)
     db.flush()
-    shop = Shop(name=payload.shop_name, org_id=org.id)
+    from app.services.hierarchy import first_company
+
+    # A direct customer has the same structure as a partner's client:
+    # organisation, company, location.
+    shop = Shop(name=payload.shop_name, org_id=org.id, company_id=first_company(db, org).id)
     db.add(shop)
     db.flush()  # assign shop.id
 

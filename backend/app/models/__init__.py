@@ -17,8 +17,10 @@ from app.models.document_correction import DocumentCorrection
 from app.models.supplier_column_lesson import SupplierColumnLesson
 from app.models.tally_export import TallyExport
 from app.models.api_key import ApiKey
+from app.models.hierarchy import ClientSoftware, Company, Customer, SoftwareProduct
 
 __all__ = [
     "Partner", "Organization", "UserWorkspace", "Shop", "User", "Document", "Connector", "PushDelivery", "AuditLog", "ProblemReportReview", "InventoryItem", "OcrJob", "SupplierChoice",
     "SupplierLabel", "DocumentCorrection", "SupplierColumnLesson", "TallyExport", "ApiKey",
+    "SoftwareProduct", "ClientSoftware", "Company", "Customer",
 ]

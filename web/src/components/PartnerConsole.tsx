@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Handshake, Link2, Plus, RefreshCw } from 'lucide-react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
+import { ChevronDown, ChevronRight, Handshake, Link2, Plus, RefreshCw } from 'lucide-react';
 
 import type { Plan } from '../api/org';
 import { reason } from '../api/org';
 import {
-  connectClient, createClient, getPartner, listClients, partnerAnalytics, partnerPlans, setClientActive, setErpRef,
-  setReceiver, type PartnerAnalytics, type PartnerClient, type PartnerSummary,
+  connectClient, createClient, getPartner, listClients, listSoftware, partnerAnalytics, partnerPlans, setClientActive, setErpRef,
+  setReceiver, type PartnerAnalytics, type PartnerClient, type PartnerSummary, type SoftwareProduct,
 } from '../api/partner';
+import ClientStructure from './ClientStructure';
+import SoftwareProducts from './SoftwareProducts';
 
 const EMPTY = { name: '', plan: 'growth', workspace_name: '', erp_ref: '', admin_email: '', admin_password: '' };
 
@@ -25,12 +27,15 @@ export default function PartnerConsole() {
   const [receiverUrl, setReceiverUrl] = useState('');
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState(EMPTY);
+  const [products, setProducts] = useState<SoftwareProduct[]>([]);
+  const [open, setOpen] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const p = await getPartner();
     setPartner(p);
     setReceiverUrl((v) => v || p.receiver_url || '');
     setClients(await listClients());
+    setProducts(await listSoftware().catch(() => []));
     setPlans(await partnerPlans());
     setUsage(await partnerAnalytics(30).catch(() => null));
   }, []);
@@ -108,6 +113,8 @@ export default function PartnerConsole() {
         )}
       </div>
 
+      <SoftwareProducts products={products} run={run} />
+
       <div className="glass-card" style={{ marginBottom: 16 }}>
         <button className="btn-primary" onClick={() => setCreating((v) => !v)}><Plus size={16} /> New client</button>
         {creating && (
@@ -151,10 +158,17 @@ export default function PartnerConsole() {
               <tr><td colSpan={5} className="text-muted" style={{ padding: 20 }}>No clients yet.</td></tr>
             )}
             {clients.map((c) => (
-              <tr key={c.id} style={{ borderTop: '1px solid var(--border-glass)', verticalAlign: 'top' }}>
+              <Fragment key={c.id}>
+              <tr style={{ borderTop: '1px solid var(--border-glass)', verticalAlign: 'top' }}>
                 <td style={{ padding: '10px 20px' }}>
-                  {c.name}
+                  <button style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', gap: 4, font: 'inherit' }}
+                    aria-expanded={open === c.id} onClick={() => setOpen(open === c.id ? null : c.id)}>
+                    {open === c.id ? <ChevronDown size={14} /> : <ChevronRight size={14} />} {c.name}
+                  </button>
                   {c.admin_email && <div className="text-muted" style={{ fontSize: 12 }}>{c.admin_email}</div>}
+                  <div className="text-muted" style={{ fontSize: 12 }}>
+                    {products.filter((p) => (c.software_ids ?? []).includes(p.id)).map((p) => p.name).join(', ') || 'No software set'}
+                  </div>
                 </td>
                 <td style={{ paddingTop: 10 }}>{c.plan_label}{c.expired && <div style={{ color: 'var(--danger)', fontSize: 12 }}>Expired</div>}</td>
                 <td style={{ paddingTop: 6 }}>
@@ -186,6 +200,10 @@ export default function PartnerConsole() {
                   </button>
                 </td>
               </tr>
+              {open === c.id && (
+                <tr><td colSpan={5}><ClientStructure client={c} products={products} run={run} /></td></tr>
+              )}
+              </Fragment>
             ))}
           </tbody>
         </table>

@@ -67,6 +67,10 @@ def organisation(db: Session = Depends(get_db), user: User = Depends(get_current
     out = licensing.summary(db, org)
     out["plans"] = licensing.PLANS
     out["is_admin"] = user.role == ADMIN
+    from app.services.hierarchy import software_of_client, software_view
+
+    # The software this organisation uses - set by its partner.
+    out["software"] = [software_view(p) for p in software_of_client(db, org)]
     return out
 
 
@@ -180,6 +184,10 @@ class WorkspaceIn(BaseModel):
     name: str = Field(min_length=1, max_length=255)
 
 
+class NewWorkspace(WorkspaceIn):
+    company_id: Optional[str] = None
+
+
 def _workspace_out(db: Session, s: Shop) -> dict:
     from app.models.organization import UserWorkspace
 
@@ -188,7 +196,7 @@ def _workspace_out(db: Session, s: Shop) -> dict:
     staff = db.query(UserWorkspace).join(User, User.id == UserWorkspace.user_id).filter(
         UserWorkspace.shop_id == s.id, User.role == MEMBER, User.is_active.is_(True)).count()
     members = admins + staff
-    return {"id": s.id, "name": s.name, "member_count": members}
+    return {"id": s.id, "name": s.name, "member_count": members, "company_id": s.company_id}
 
 
 @router.get("/workspaces")
@@ -198,13 +206,19 @@ def list_workspaces(db: Session = Depends(get_db), user: User = Depends(get_curr
 
 
 @router.post("/workspaces", status_code=201)
-def add_workspace(body: WorkspaceIn, db: Session = Depends(get_db), user: User = Depends(require_owner)):
+def add_workspace(body: NewWorkspace, db: Session = Depends(get_db), user: User = Depends(require_owner)):
+    from app.services.hierarchy import HierarchyError, company_of_org
+
     org = _locked_org(db, user)
     try:
         licensing.check_can_add_workspace(db, org)
     except LicenceError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
-    shop = Shop(name=body.name.strip(), org_id=org.id)
+    try:
+        company = company_of_org(db, org, body.company_id)
+    except HierarchyError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    shop = Shop(name=body.name.strip(), org_id=org.id, company_id=company.id)
     db.add(shop)
     db.flush()
     _audit(db, user, "org.workspace_added", shop.id, name=shop.name)
@@ -272,3 +286,155 @@ def revoke_api_key(key_id: str, db: Session = Depends(get_db), user: User = Depe
     _audit(db, user, "org.api_key_revoked", record.id, name=record.name)
     db.commit()
     return {"revoked": True}
+
+
+# --- companies, their locations, and each location's customers (docs/HIERARCHY.md) ---
+
+class CompanyIn(BaseModel):
+    name: Optional[str] = Field(None, max_length=255)
+    gstin: Optional[str] = Field(None, max_length=20)
+    pan: Optional[str] = Field(None, max_length=12)
+    address: Optional[str] = Field(None, max_length=2000)
+    is_active: Optional[bool] = None
+
+
+class WorkspaceCompany(BaseModel):
+    company_id: str
+
+
+class CustomerIn(BaseModel):
+    name: Optional[str] = Field(None, max_length=255)
+    code: Optional[str] = Field(None, max_length=64)
+    gstin: Optional[str] = Field(None, max_length=20)
+    mobile: Optional[str] = Field(None, max_length=20)
+    email: Optional[str] = Field(None, max_length=255)
+    address: Optional[str] = Field(None, max_length=2000)
+    is_active: Optional[bool] = None
+
+
+def _refused(exc) -> HTTPException:
+    return HTTPException(status_code=422, detail=str(exc))
+
+
+@router.get("/companies")
+def list_companies(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Each company with its locations (workspaces) and how many customers each has."""
+    from app.services.hierarchy import companies_view
+
+    return companies_view(db, _org(db, user))
+
+
+@router.post("/companies", status_code=201)
+def add_company(body: CompanyIn, db: Session = Depends(get_db), user: User = Depends(require_owner)):
+    from app.models.hierarchy import Company
+    from app.services.hierarchy import HierarchyError, change_company, companies_view
+
+    org = _org(db, user)
+    company = Company(org_id=org.id, name="", is_active=True)
+    try:
+        changed = change_company(company, **body.model_dump(), given=set(body.model_fields_set) | {"name"})
+    except HierarchyError as exc:
+        raise _refused(exc)
+    db.add(company)
+    db.flush()
+    _audit(db, user, "org.company_added", company.id, **changed)
+    db.commit()
+    return next(c for c in companies_view(db, org) if c["id"] == company.id)
+
+
+@router.patch("/companies/{company_id}")
+def change_company_details(company_id: str, body: CompanyIn, db: Session = Depends(get_db),
+                           user: User = Depends(require_owner)):
+    from app.models.hierarchy import Company
+    from app.services.hierarchy import HierarchyError, change_company, companies_view
+
+    org = _org(db, user)
+    company = db.get(Company, company_id)
+    if company is None or company.org_id != org.id:
+        raise HTTPException(status_code=404, detail="Company not found.")
+    try:
+        changed = change_company(company, **body.model_dump(), given=set(body.model_fields_set))
+    except HierarchyError as exc:
+        raise _refused(exc)
+    if changed:
+        _audit(db, user, "org.company_changed", company.id, **changed)
+    db.commit()
+    return next(c for c in companies_view(db, org) if c["id"] == company.id)
+
+
+@router.put("/workspaces/{workspace_id}/company")
+def move_workspace(workspace_id: str, body: WorkspaceCompany, db: Session = Depends(get_db),
+                   user: User = Depends(require_owner)):
+    """Put a location under another of the organisation's companies."""
+    from app.services.hierarchy import HierarchyError, place_workspace
+
+    org = _org(db, user)
+    shop = db.query(Shop).filter(Shop.id == workspace_id, Shop.org_id == org.id).first()
+    if not shop:
+        raise HTTPException(status_code=404, detail="Workspace not found.")
+    try:
+        place_workspace(db, org, shop, body.company_id)
+    except HierarchyError as exc:
+        raise _refused(exc)
+    _audit(db, user, "org.workspace_moved", shop.id, company_id=shop.company_id)
+    db.commit()
+    return _workspace_out(db, shop)
+
+
+def _location(db: Session, user: User, workspace_id: str) -> Shop:
+    shop = db.query(Shop).filter(Shop.id == workspace_id, Shop.org_id == user.org_id).first()
+    if not shop or shop.id not in {s.id for s in licensing.accessible_workspaces(db, user)}:
+        raise HTTPException(status_code=404, detail="Workspace not found.")
+    return shop
+
+
+@router.get("/workspaces/{workspace_id}/customers")
+def list_customers(workspace_id: str, include_inactive: bool = False, db: Session = Depends(get_db),
+                   user: User = Depends(get_current_user)):
+    from app.models.hierarchy import Customer
+    from app.services.hierarchy import customer_view
+
+    shop = _location(db, user, workspace_id)
+    q = db.query(Customer).filter(Customer.shop_id == shop.id)
+    if not include_inactive:
+        q = q.filter(Customer.is_active.is_(True))
+    return [customer_view(c) for c in q.order_by(Customer.name).all()]
+
+
+@router.post("/workspaces/{workspace_id}/customers", status_code=201)
+def add_customer(workspace_id: str, body: CustomerIn, db: Session = Depends(get_db),
+                 user: User = Depends(require_owner)):
+    from app.models.hierarchy import Customer
+    from app.services.hierarchy import HierarchyError, change_customer, customer_view
+
+    shop = _location(db, user, workspace_id)
+    customer = Customer(shop_id=shop.id, name="", is_active=True)
+    try:
+        changed = change_customer(customer, {"name": None, **body.model_dump(exclude_unset=True)})
+    except HierarchyError as exc:
+        raise _refused(exc)
+    db.add(customer)
+    db.flush()
+    _audit(db, user, "org.customer_added", customer.id, name=changed.get("name"), workspace_id=shop.id)
+    db.commit()
+    return customer_view(customer)
+
+
+@router.patch("/customers/{customer_id}")
+def change_customer_details(customer_id: str, body: CustomerIn, db: Session = Depends(get_db),
+                            user: User = Depends(require_owner)):
+    from app.models.hierarchy import Customer
+    from app.services.hierarchy import HierarchyError, change_customer, customer_view
+
+    customer = db.get(Customer, customer_id)
+    if customer is None:
+        raise HTTPException(status_code=404, detail="Customer not found.")
+    _location(db, user, customer.shop_id)
+    try:
+        changed = change_customer(customer, body.model_dump(exclude_unset=True))
+    except HierarchyError as exc:
+        raise _refused(exc)
+    if changed:
+        _audit(db, user, "org.customer_changed", customer.id, **{k: v for k, v in changed.items() if k == "name" or k == "is_active"})
+    db.commit()
+    return customer_view(customer)

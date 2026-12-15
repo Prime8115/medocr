@@ -16,6 +16,8 @@ class Shop(Base, TimestampMixin):
     # The client's own ID in its ERP, sent with every delivery so the ERP
     # knows whose purchase it is.
     erp_ref = Column(String(128), nullable=True)
+    # The client company this location belongs to (models/hierarchy.py).
+    company_id = Column(String(32), ForeignKey("companies.id"), nullable=True, index=True)
 
     organization = relationship("Organization", back_populates="workspaces")
 
