@@ -44,3 +44,11 @@ def for_edit(old_payload, before, after, labels, columns):
             status, reason = "not_learned", "No single printed label uniquely matched the corrected value."
         out.append({"path": path, "status": status, "reason": reason})
     return out
+
+
+def pending(before, after):
+    """A workspace that learns only from approved bills: each correction is
+    saved, and teaches a rule when the bill is approved."""
+    return [{"path": path, "status": "pending",
+             "reason": "Supplier rules are learned from this correction when the bill is approved."}
+            for path in changed_paths(before, after)]

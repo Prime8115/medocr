@@ -10,6 +10,10 @@ must be re-reviewed before re-push).
 
 processing ──► queued: the AI was busy, so the scan goes back in the queue and
 is read again shortly, rather than failing in front of the pharmacist.
+
+Any state but pushed ──► cancelled: the bill was withdrawn (an API client's
+Cancel). It is kept, not deleted, and goes nowhere from there. A bill already
+sent to the shop's software is cancelled there, not here.
 """
 from typing import Dict, Set
 
@@ -19,16 +23,18 @@ NEEDS_REVIEW = "needs_review"
 APPROVED = "approved"
 PUSHED = "pushed"
 FAILED = "failed"
+CANCELLED = "cancelled"
 
-ALL_STATUSES = {QUEUED, PROCESSING, NEEDS_REVIEW, APPROVED, PUSHED, FAILED}
+ALL_STATUSES = {QUEUED, PROCESSING, NEEDS_REVIEW, APPROVED, PUSHED, FAILED, CANCELLED}
 
 _ALLOWED: Dict[str, Set[str]] = {
-    QUEUED: {PROCESSING, FAILED},
-    PROCESSING: {NEEDS_REVIEW, FAILED, QUEUED},
-    NEEDS_REVIEW: {NEEDS_REVIEW, APPROVED, FAILED},
-    APPROVED: {PUSHED, NEEDS_REVIEW},
+    QUEUED: {PROCESSING, FAILED, CANCELLED},
+    PROCESSING: {NEEDS_REVIEW, FAILED, QUEUED, CANCELLED},
+    NEEDS_REVIEW: {NEEDS_REVIEW, APPROVED, FAILED, CANCELLED},
+    APPROVED: {PUSHED, NEEDS_REVIEW, CANCELLED},
     PUSHED: {PUSHED, NEEDS_REVIEW},  # re-push is idempotent; edits reopen review
-    FAILED: {QUEUED},
+    FAILED: {QUEUED, CANCELLED},
+    CANCELLED: set(),
 }
 
 

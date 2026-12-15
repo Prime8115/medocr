@@ -172,6 +172,7 @@ h1, h2, h3 {
 .badge-needs_review { background: rgba(99, 102, 241, 0.2); color: var(--primary-color); }
 .badge-failed { background: rgba(239, 68, 68, 0.2); color: var(--danger); }
 .badge-queued { background: rgba(245, 158, 11, 0.2); color: var(--warning); }
+.badge-cancelled { background: rgba(148, 163, 184, 0.2); color: var(--text-muted, #94a3b8); }
 
 .btn-danger {
   background: rgba(239, 68, 68, 0.15);

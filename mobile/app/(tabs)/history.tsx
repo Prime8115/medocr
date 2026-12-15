@@ -17,6 +17,7 @@ const STATUS_TONE: Record<string, 'neutral' | 'success' | 'warning' | 'danger' |
   failed: 'danger',
   processing: 'warning',
   queued: 'warning',
+  cancelled: 'neutral',
 };
 
 function statusLabel(status: string): string {
@@ -27,6 +28,7 @@ function statusLabel(status: string): string {
     failed: t('failed'),
     processing: t('processing'),
     queued: t('queued'),
+    cancelled: 'Cancelled',
   };
   return map[status] ?? status;
 }

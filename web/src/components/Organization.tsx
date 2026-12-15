@@ -16,6 +16,7 @@ import {
   type OrgUser,
   type Workspace,
 } from '../api/org';
+import ApiKeys from './ApiKeys';
 
 const ROLE_LABEL: Record<OrgRole, string> = { owner: 'Admin', staff: 'Member' };
 
@@ -232,6 +233,8 @@ export default function Organization() {
               <div className="text-muted" style={{ fontSize: 12, marginTop: 6 }}>The {org.plan_label} plan allows {org.workspaces_allowed} workspace(s).</div>
             )}
           </div>
+
+          <ApiKeys workspaces={spaces} />
         </>
       )}
       {!org.is_admin && (

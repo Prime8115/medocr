@@ -3,6 +3,7 @@ import { KeyRound } from 'lucide-react';
 
 import { changePassword } from '../api/auth';
 import Connections from './Connections';
+import LearnAfterApproval from './LearnAfterApproval';
 import ShareCorrections from './ShareCorrections';
 import ShopGstins from './ShopGstins';
 
@@ -33,6 +34,7 @@ export default function Settings() {
       </div>
 
       <ShopGstins />
+      <LearnAfterApproval />
       <ShareCorrections />
       <Connections />
 

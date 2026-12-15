@@ -111,6 +111,16 @@ def enqueue(db: Session, document_id: str, content_type: str, doc_type: Optional
     return job
 
 
+def cancel(db: Session, document_id: str) -> int:
+    """Stop a document's waiting job (its bill was cancelled). A job already
+    running finishes, and its result is kept without reopening the bill."""
+    result = db.execute(
+        _update(OcrJob.document_id == document_id, OcrJob.status == JOB_PENDING)
+        .values(status=JOB_FAILED, last_error="cancelled", updated_at=_now())
+    )
+    return result.rowcount
+
+
 def claim(db: Session, job_id: str, now: Optional[datetime] = None) -> bool:
     """Take a due job. True only for the one caller that won it."""
     now = now or _now()

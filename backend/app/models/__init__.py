@@ -16,8 +16,9 @@ from app.models.supplier_label import SupplierLabel
 from app.models.document_correction import DocumentCorrection
 from app.models.supplier_column_lesson import SupplierColumnLesson
 from app.models.tally_export import TallyExport
+from app.models.api_key import ApiKey
 
 __all__ = [
     "Partner", "Organization", "UserWorkspace", "Shop", "User", "Document", "Connector", "PushDelivery", "AuditLog", "ProblemReportReview", "InventoryItem", "OcrJob", "SupplierChoice",
-    "SupplierLabel", "DocumentCorrection", "SupplierColumnLesson", "TallyExport",
+    "SupplierLabel", "DocumentCorrection", "SupplierColumnLesson", "TallyExport", "ApiKey",
 ]

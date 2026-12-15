@@ -138,8 +138,31 @@ def shop_profile(db: Session = Depends(get_db), user: User = Depends(get_current
 
     shop = db.get(Shop, user.shop_id)
     stated = list((shop.settings or {}).get("gstins") or []) if shop else []
+    from app.api.documents import learns_after_approval
+
     return {"name": shop.name if shop else None, "gstins": own_gstins(db, user.shop_id), "stated": stated,
-            "share_corrections": bool((shop.settings or {}).get("share_corrections")) if shop else False}
+            "share_corrections": bool((shop.settings or {}).get("share_corrections")) if shop else False,
+            "learn_after_approval": learns_after_approval(db, user.shop_id)}
+
+
+class LearnAfterApproval(BaseModel):
+    after_approval: bool
+
+
+@router.put("/shop/learning")
+def set_learning(body: LearnAfterApproval, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """When this workspace's corrections teach supplier rules: as soon as they
+    are saved, or only once the bill is approved. Owner only."""
+    if user.role != "owner":
+        raise HTTPException(status_code=403, detail="Only the shop owner can change this.")
+    shop = db.get(Shop, user.shop_id)
+    settings = dict(shop.settings or {})
+    settings["learn_after_approval"] = bool(body.after_approval)
+    shop.settings = settings
+    db.add(AuditLog(shop_id=user.shop_id, actor_id=user.id, action="shop.learning_set",
+                    target=user.shop_id, detail={"after_approval": bool(body.after_approval)}))
+    db.commit()
+    return {"learn_after_approval": bool(body.after_approval)}
 
 
 class ShareCorrections(BaseModel):

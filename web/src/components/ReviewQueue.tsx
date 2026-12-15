@@ -11,7 +11,7 @@ import { documentTitle } from '../lib/payload';
 import { confidencePercent } from '../lib/payload';
 import ExtractionHealth from './ExtractionHealth';
 
-const STATUS_FILTERS = [undefined, 'needs_review', 'approved', 'pushed', 'failed'] as const;
+const STATUS_FILTERS = [undefined, 'needs_review', 'approved', 'pushed', 'failed', 'cancelled'] as const;
 
 export default function ReviewQueue() {
   const [docs, setDocs] = useState<DocumentDto[]>([]);

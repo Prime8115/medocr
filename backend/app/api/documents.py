@@ -120,6 +120,10 @@ def _process_job(db: Session, job: OcrJob) -> None:
         jobs.finish(db, job_id, ok=False, error="document no longer exists")
         db.commit()
         return
+    if doc.status == lifecycle.CANCELLED:
+        jobs.finish(db, job_id, ok=False, error="cancelled")
+        db.commit()
+        return
 
     # A scan whose process died on it this many times running is taking the
     # process down with it (out of memory on a huge file, say). Stop retrying it.
@@ -241,7 +245,10 @@ def _save_result(db: Session, job_id: str, document_id: str, result: dict, cause
         doc.payload = result
         doc.doc_type = result.get("doc_type", doc.doc_type)
         doc.overall_confidence = (result.get("meta") or {}).get("overall_confidence")
-        doc.status = lifecycle.NEEDS_REVIEW
+        # Cancelled while it was being read: the reading is kept, the bill
+        # stays cancelled.
+        if doc.status != lifecycle.CANCELLED:
+            doc.status = lifecycle.NEEDS_REVIEW
         doc.progress = None
         doc.error = None
         if cause:
@@ -386,6 +393,9 @@ def _public_message(exc: Exception) -> str:
 
 def _mark_failed(db: Session, document_id: str, message: str, cause: Optional[str] = None):
     doc = db.get(Document, document_id)
+    if doc and doc.status == lifecycle.CANCELLED:
+        db.commit()   # the job is closed; a cancelled bill stays cancelled
+        return
     if doc:
         doc.status = lifecycle.FAILED
         doc.progress = None
@@ -1016,14 +1026,19 @@ def update_document(
     # ...and what they teach about this supplier's columns, against the reading
     # as it arrived (its columns are what the lessons are about).
     original = ((old_payload.get("meta") or {}).get("original_fields")) or old_clean
+    # Some workspaces learn only from approved bills: the edit is kept as a
+    # correction now and teaches the supplier rules when the bill is approved.
+    deferred = doc.doc_type == "invoice" and learns_after_approval(db, user.shop_id)
     column_lessons = (supplier_profile.learn_from_edit(db, user.shop_id, old_payload, original, clean, user.id)
-                      if doc.doc_type == "invoice" else [])
+                      if doc.doc_type == "invoice" and not deferred else [])
     # Where the reviewer found what we missed, so this supplier's next bill is read there.
     learned = (learn_from_edit(db, user.shop_id, old_payload, clean, user.id)
-               if doc.doc_type == "invoice" else [])
+               if doc.doc_type == "invoice" and not deferred else [])
     if doc.doc_type == "invoice":
-        from app.services.learning_feedback import for_edit
-        payload["meta"]["learning_feedback"] = for_edit(old_payload, old_clean, clean, learned, column_lessons)
+        from app.services.learning_feedback import for_edit, pending
+        payload["meta"]["learning_feedback"] = (
+            pending(old_clean, clean) if deferred
+            else for_edit(old_payload, old_clean, clean, learned, column_lessons))
     doc.payload = payload
     # Editing reopens review; the state machine forbids editing from other states above.
     doc.status = lifecycle.NEEDS_REVIEW
@@ -1236,6 +1251,8 @@ def approve_document(
         doc.payload = payload
 
     confirmed = _learn_from_approval(db, user, doc) if doc.doc_type == "invoice" else []
+    if doc.doc_type == "invoice" and learns_after_approval(db, user.shop_id):
+        confirmed += _learn_corrections_at_approval(db, user, doc)
     db.add(AuditLog(shop_id=user.shop_id, actor_id=user.id, action="document.approved", target=doc.id,
                     detail={"learned": confirmed} if confirmed else None))
     db.commit()
@@ -1276,6 +1293,55 @@ def _learn_from_approval(db: Session, user: User, doc: Document) -> list:
             return learn_from_edit(db, user.shop_id, before, fields, user.id)
     except Exception:  # noqa: BLE001
         log.exception("document %s: could not learn from its approval", doc.id)
+        return []
+
+
+def learns_after_approval(db: Session, shop_id: str) -> bool:
+    """Whether this workspace's corrections teach supplier rules only once the
+    bill is approved. Its own setting when it has one; otherwise yes for a
+    partner's client, whose requirements ask for approved corrections only."""
+    from app.models.organization import Organization
+    from app.models.shop import Shop
+
+    shop = db.get(Shop, shop_id)
+    chosen = ((shop.settings or {}) if shop else {}).get("learn_after_approval")
+    if chosen is not None:
+        return bool(chosen)
+    org = db.get(Organization, shop.org_id) if shop and shop.org_id else None
+    return bool(org and org.partner_id)
+
+
+def _learn_corrections_at_approval(db: Session, user: User, doc: Document) -> list:
+    """The reviewer's corrections, from the reading as it arrived to the bill
+    as approved, teach this supplier's rules now. Never fails an approval."""
+    import copy
+
+    try:
+        payload = doc.payload or {}
+        meta = payload.get("meta") or {}
+        approved = payload.get("fields") or {}
+        original = meta.get("original_fields")
+        if not isinstance(original, dict):
+            return []
+        try:
+            original = postprocess_fields("invoice", validate_fields("invoice", original))
+        except Exception:  # noqa: BLE001 - an old reading the schema now refuses
+            pass
+        if not changed_paths(original, approved):
+            return []
+        before = copy.deepcopy(payload)
+        before["fields"] = original
+        with db.begin_nested():
+            columns = supplier_profile.learn_from_edit(db, user.shop_id, before, original, approved, user.id)
+            labels = learn_from_edit(db, user.shop_id, before, approved, user.id)
+        from app.services.learning_feedback import for_edit
+
+        updated = copy.deepcopy(payload)
+        updated.setdefault("meta", {})["learning_feedback"] = for_edit(before, original, approved, labels, columns)
+        doc.payload = updated
+        return labels + columns
+    except Exception:  # noqa: BLE001
+        log.exception("document %s: could not learn its corrections at approval", doc.id)
         return []
 
 
