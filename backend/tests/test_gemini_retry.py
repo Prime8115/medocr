@@ -282,7 +282,12 @@ def test_compact_schema_keeps_every_field(doc_type):
 
     model = FIELDS_MODEL[doc_type]
     full, compact = model.model_json_schema(), gem.compact_schema(model)
-    # Nothing a scanned document can return is lost by shrinking the schema.
+    # Custom fields (the Field Master's) are found from their aliases after the
+    # reading, never asked of the model: the one part left out on purpose.
+    for node in [full, *full["$defs"].values()]:
+        node.get("properties", {}).pop("custom", None)
+    full["$defs"].pop("CustomHeader", None)
+    # Nothing else a scanned document can return is lost by shrinking the schema.
     assert _leaf_paths(compact) == _leaf_paths(full)
     for name, definition in full["$defs"].items():
         assert set(compact["$defs"][name].get("properties", {})) == set(definition.get("properties", {}))

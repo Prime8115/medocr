@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+import { MemoryRouter } from 'react-router-dom';
+
 import ClientStructure from './ClientStructure';
 import * as partnerApi from '../api/partner';
 
@@ -26,15 +28,16 @@ beforeEach(() => vi.resetAllMocks());
 describe('ClientStructure', () => {
   test('ticking a product gives it to the client, with the ones it already uses', async () => {
     const run = vi.fn(async (action: () => Promise<unknown>) => { await action(); return true; });
-    render(<ClientStructure client={client} products={products} run={run} />);
+    render(<MemoryRouter><ClientStructure client={client} products={products} run={run} /></MemoryRouter>);
     expect(screen.getByText('Ahmedabad')).toBeTruthy();
+    expect(screen.getByText('Field settings').getAttribute('href')).toBe('/partner/clients/o1/software/s1/fields');
     fireEvent.click(screen.getByRole('checkbox', { name: /MRBuddy/ }));
     await waitFor(() => expect(partnerApi.setClientSoftware).toHaveBeenCalledWith('o1', ['s1', 's2']));
   });
 
   test('adds a location under the chosen company', async () => {
     const run = vi.fn(async (action: () => Promise<unknown>) => { await action(); return true; });
-    render(<ClientStructure client={client} products={products} run={run} />);
+    render(<MemoryRouter><ClientStructure client={client} products={products} run={run} /></MemoryRouter>);
     fireEvent.change(screen.getByLabelText('New location for ABC Pharma'), { target: { value: 'Surat' } });
     fireEvent.click(screen.getByText('Location'));
     await waitFor(() => expect(partnerApi.addClientLocation).toHaveBeenCalledWith('o1', { name: 'Surat', company_id: 'c1', erp_ref: null }));

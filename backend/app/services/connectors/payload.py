@@ -36,6 +36,7 @@ def build_push_payload(document: Document, config: Optional[dict] = None) -> dic
         "meta": payload.get("meta", {}),
     }
     out.update(_tenant(document))
+    _apply_field_settings(document, out)
 
     if config and (config.get("profile") or config.get("columns")):
         # Imported here to keep the payload contract free of a mapping import
@@ -74,3 +75,29 @@ def _tenant(document: Document) -> dict:
         "partner_id": org.partner_id if org is not None else None,
         "workspace": {"id": shop.id, "name": shop.name, "erp_ref": shop.erp_ref},
     }
+
+
+def _apply_field_settings(document: Document, out: dict) -> None:
+    """A bill for a software with field settings: the fields it disables are
+    left out of `data`, and the software is named. Added only - a bill for no
+    software is sent exactly as before."""
+    from sqlalchemy.orm import object_session
+    from sqlalchemy.orm.exc import UnmappedInstanceError
+
+    if not getattr(document, "software_id", None) or out.get("doc_type") != "invoice":
+        return
+    try:
+        session = object_session(document)
+    except UnmappedInstanceError:
+        return
+    if session is None:
+        return
+    from app.models.hierarchy import SoftwareProduct
+    from app.services import field_config
+
+    config = field_config.for_document(session, document)
+    software = session.get(SoftwareProduct, document.software_id)
+    if config is None or software is None:
+        return
+    out["data"] = field_config.filter_fields(out.get("data") or {}, config)
+    out["software"] = {"id": software.id, "code": software.code, "name": software.name}

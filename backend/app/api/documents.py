@@ -242,6 +242,9 @@ def _save_result(db: Session, job_id: str, document_id: str, result: dict, cause
         from app.services.ocr.coverage import record_source_page_count
 
         result = record_source_page_count(result, doc.source_manifest)
+        from app.services.field_config import annotate
+
+        result = annotate(db, doc, result)
         doc.payload = result
         doc.doc_type = result.get("doc_type", doc.doc_type)
         doc.overall_confidence = (result.get("meta") or {}).get("overall_confidence")
@@ -413,6 +416,8 @@ async def submit_document(
     file: UploadFile = File(...),
     doc_type: Optional[str] = Form(None),
     allow_duplicate: bool = Form(False),
+    software: Optional[str] = Form(None, description="Code of the software this bill is for, when the "
+                                                     "organisation uses several (field settings apply)."),
     db: Session = Depends(get_db),
     user: User = Depends(require_scan_licence),
 ):
@@ -425,6 +430,12 @@ async def submit_document(
     """
     if doc_type and doc_type not in ALLOWED_DOC_TYPES:
         raise HTTPException(status_code=400, detail="doc_type must be 'prescription' or 'invoice'.")
+    from app.services import field_config
+
+    try:
+        software_product = field_config.software_for_upload(db, user.org_id, software)
+    except field_config.FieldConfigError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
     data = await file.read()
     if not data:
@@ -512,6 +523,7 @@ async def submit_document(
             },
             content_hash=prepared.sha256,
             created_by=user.id,
+            software_id=software_product.id if software_product else None,
         )
         if upload_id:
             doc.upload_id, doc.part_no, doc.part_count = upload_id, i + 1, len(parts)
@@ -1039,7 +1051,9 @@ def update_document(
         payload["meta"]["learning_feedback"] = (
             pending(old_clean, clean) if deferred
             else for_edit(old_payload, old_clean, clean, learned, column_lessons))
-    doc.payload = payload
+    from app.services.field_config import annotate
+
+    doc.payload = annotate(db, doc, payload)
     # Editing reopens review; the state machine forbids editing from other states above.
     doc.status = lifecycle.NEEDS_REVIEW
     supplier = (clean.get("supplier") or {})
@@ -1203,6 +1217,18 @@ def approve_document(
             "message": f"Choose before approving: {names}.",
             "open_choices": [{"id": c["id"], "label": c["label"]} for c in undecided],
             "open_checks": [],
+        })
+    # A field this client's software needs cannot be ticked away: it is filled in.
+    from app.services import field_config
+
+    missing = field_config.missing_mandatory((doc.payload or {}).get("fields") or {},
+                                             field_config.for_document(db, doc))
+    if missing:
+        names = "; ".join(m["name"] + (f" (line {', '.join(map(str, m['lines']))})" if m["lines"] else "")
+                          for m in missing)
+        raise HTTPException(status_code=409, detail={
+            "message": f"Fill in before approving: {names}.",
+            "missing_mandatory": missing, "open_checks": [],
         })
     verification = meta.get("verification")
     acknowledged = set((body.acknowledged if body else []) or [])

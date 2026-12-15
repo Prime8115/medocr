@@ -3,6 +3,7 @@
  * and the locations (workspaces) under each. Never its bills.
  */
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 
 import { addClientCompany, addClientLocation, setClientSoftware, type PartnerClient, type SoftwareProduct } from '../api/partner';
@@ -33,6 +34,9 @@ export default function ClientStructure({ client, products, run }: {
         {products.filter((p) => p.is_active || using.includes(p.id)).map((p) => (
           <label key={p.id} style={{ display: 'block', fontSize: 14 }}>
             <input type="checkbox" checked={using.includes(p.id)} onChange={() => toggle(p.id)} /> {p.name} <code style={{ fontSize: 12 }}>{p.code}</code>
+            {using.includes(p.id) && (
+              <Link style={{ marginLeft: 8, fontSize: 13 }} to={`/partner/clients/${client.id}/software/${p.id}/fields`}>Field settings</Link>
+            )}
           </label>
         ))}
       </div>

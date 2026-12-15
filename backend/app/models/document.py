@@ -35,6 +35,8 @@ class Document(Base, TimestampMixin):
     progress = Column(String(16), nullable=True)  # e.g. "12/60" while processing
     error = Column(Text, nullable=True)
     created_by = Column(String(32), ForeignKey("users.id"), nullable=True)
+    # The software this bill is for: its field settings apply (models/field_config.py).
+    software_id = Column(String(32), ForeignKey("software_products.id"), nullable=True)
     # A PDF holding several invoices or credit notes becomes one document
     # each: they share upload_id, and part_no counts them (1..part_count) in
     # page order, so each part can show where the others are.

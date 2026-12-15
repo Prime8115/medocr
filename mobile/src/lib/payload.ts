@@ -18,7 +18,7 @@ export interface ExtractionPayload {
   schema_version?: string;
   doc_type: 'prescription' | 'invoice';
   fields: Fields;
-  meta?: { overall_confidence?: number | null; warnings?: string[] };
+  meta?: { overall_confidence?: number | null; warnings?: string[]; [k: string]: unknown };
 }
 
 function tokenize(path: string): (string | number)[] {
@@ -258,13 +258,60 @@ function translateTitle(section: Section): Section {
 }
 
 /** Build the ordered sections to render for a payload's doc type. */
+/**
+ * Custom fields an admin added in the Field Master (docs/FIELD_SETTINGS.md):
+ * the bill's own, at `custom.header.<code>`, and each line's, at
+ * `line_items.custom.<code>` (`line_items[i].custom.<code>`). Shown with the name the
+ * Field Master gives them; every one the bill's software enables is there to fill in.
+ */
+interface FieldSettingsMeta {
+  custom_header?: string[];
+  custom_detail?: string[];
+  labels?: Record<string, string>;
+}
+
+function fieldSettings(payload: { meta?: unknown }): FieldSettingsMeta {
+  const meta = (payload.meta ?? {}) as { field_settings?: FieldSettingsMeta };
+  return meta.field_settings ?? {};
+}
+
+function customLabel(settings: FieldSettingsMeta, code: string): string {
+  return settings.labels?.[code] ?? code.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+}
+
+function customCodes(present: unknown, enabled: string[] | undefined): string[] {
+  const own = present && typeof present === 'object' ? Object.keys(present as object) : [];
+  return Array.from(new Set([...(enabled ?? []), ...own]));
+}
+
+export function customHeaderFields(payload: { meta?: unknown }, fields: Fields): FieldSpec[] {
+  const settings = fieldSettings(payload);
+  const present = (fields.custom as { header?: unknown } | undefined)?.header;
+  return customCodes(present, settings.custom_header).map((code) => ({
+    path: `custom.header.${code}`, label: customLabel(settings, code),
+  }));
+}
+
+export function customLineFields(payload: { meta?: unknown }, fields: Fields, i: number): FieldSpec[] {
+  const settings = fieldSettings(payload);
+  const present = getLeaf(fields, `line_items[${i}].custom`) as unknown;
+  return customCodes(present, settings.custom_detail).map((code) => ({
+    path: `line_items[${i}].custom.${code}`, label: customLabel(settings, code),
+  }));
+}
+
 export function buildSections(payload: ExtractionPayload): Section[] {
   const fields = payload.fields || {};
   if (payload.doc_type === 'invoice') {
     const items = (fields.line_items as unknown[]) || [];
+    const custom = customHeaderFields(payload, fields);
     return [
       ...INVOICE_SINGLE.map(translateTitle),
-      ...items.map((_, i) => ({ title: `${t('lineItems')} #${i + 1}`, fields: LINE_FIELDS(i, fields) })),
+      ...(custom.length ? [{ title: 'More fields', fields: custom }] : []),
+      ...items.map((_, i) => ({
+        title: `${t('lineItems')} #${i + 1}`,
+        fields: [...LINE_FIELDS(i, fields), ...customLineFields(payload, fields, i)],
+      })),
     ];
   }
   const meds = (fields.medications as unknown[]) || [];

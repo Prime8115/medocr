@@ -54,7 +54,7 @@ def revoke(record: ApiKey) -> None:
 
 def view(record: ApiKey, workspace_name: Optional[str] = None) -> dict:
     return {"id": record.id, "name": record.name, "prefix": record.prefix,
-            "workspace_id": record.shop_id, "workspace_name": workspace_name,
+            "workspace_id": record.shop_id, "workspace_name": workspace_name, "software_id": record.software_id,
             "created_at": record.created_at.isoformat() if record.created_at else None,
             "last_used_at": record.last_used_at.isoformat() if record.last_used_at else None,
             "revoked": record.revoked_at is not None}

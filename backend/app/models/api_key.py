@@ -24,3 +24,5 @@ class ApiKey(Base, TimestampMixin):
     key_hash = Column(String(64), nullable=False, unique=True, index=True)
     last_used_at = Column(DateTime(timezone=True), nullable=True)
     revoked_at = Column(DateTime(timezone=True), nullable=True)
+    # The software the key's uploads are for, when the organisation uses several.
+    software_id = Column(String(32), ForeignKey("software_products.id"), nullable=True)

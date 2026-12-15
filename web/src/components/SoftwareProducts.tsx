@@ -3,6 +3,7 @@
  * given the products they use; each product will carry default field settings.
  */
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Boxes, Plus } from 'lucide-react';
 
 import { addSoftware, changeSoftware, type SoftwareProduct } from '../api/partner';
@@ -39,7 +40,8 @@ export default function SoftwareProducts({ products, run }: {
                       }} />
                   </td>
                   <td>{p.clients ?? 0}</td>
-                  <td style={{ textAlign: 'right' }}>
+                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    <Link className="btn-secondary" style={{ marginRight: 6, textDecoration: 'none' }} to={`/partner/software/${p.id}/fields`}>Field settings</Link>
                     <button className="btn-secondary" onClick={() => run(() => changeSoftware(p.id, { is_active: !p.is_active }),
                       `${p.name} ${p.is_active ? 'switched off' : 'switched on'}.`)}>
                       {p.is_active ? 'Switch off' : 'Switch on'}

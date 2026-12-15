@@ -242,7 +242,7 @@ export default function Organization() {
           </div>
 
           <OrgStructure admin onWorkspacesChanged={() => { load().catch(() => undefined); }} />
-          <ApiKeys workspaces={spaces} />
+          <ApiKeys workspaces={spaces} software={org.software ?? []} />
         </>
       )}
       {!org.is_admin && (

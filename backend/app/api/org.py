@@ -244,6 +244,8 @@ def rename_workspace(workspace_id: str, body: WorkspaceIn, db: Session = Depends
 class ApiKeyIn(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     workspace_id: str
+    software_code: Optional[str] = Field(None, description="The software its uploads are for, when the "
+                                                           "organisation uses several.")
 
 
 @router.get("/api-keys")
@@ -266,7 +268,14 @@ def create_api_key(body: ApiKeyIn, db: Session = Depends(get_db), user: User = D
 
     org = _org(db, user)
     [workspace_id] = _workspaces_in_org(db, org, [body.workspace_id])
+    from app.services.field_config import FieldConfigError, software_for_upload
+
+    try:
+        product = software_for_upload(db, org.id, body.software_code) if body.software_code else None
+    except FieldConfigError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     record, key = api_keys.create(db, org.id, workspace_id, user.id, body.name)
+    record.software_id = product.id if product else None
     _audit(db, user, "org.api_key_created", record.id, name=record.name, workspace_id=workspace_id)
     db.commit()
     shop = db.get(Shop, workspace_id)

@@ -144,6 +144,7 @@ export interface ApiKey {
   prefix: string;
   workspace_id: string;
   workspace_name: string | null;
+  software_id?: string | null;
   created_at: string | null;
   last_used_at: string | null;
   revoked: boolean;
@@ -155,8 +156,8 @@ export async function listApiKeys(): Promise<ApiKey[]> {
   return (await api.get('/v1/org/api-keys')).data as ApiKey[];
 }
 
-export async function createApiKey(name: string, workspaceId: string): Promise<ApiKey> {
-  return (await api.post('/v1/org/api-keys', { name, workspace_id: workspaceId })).data as ApiKey;
+export async function createApiKey(name: string, workspaceId: string, softwareCode?: string): Promise<ApiKey> {
+  return (await api.post('/v1/org/api-keys', { name, workspace_id: workspaceId, software_code: softwareCode })).data as ApiKey;
 }
 
 export async function revokeApiKey(id: string): Promise<void> {

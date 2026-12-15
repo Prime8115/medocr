@@ -167,7 +167,13 @@ def compact_schema(model_cls) -> dict:
             out["required"] = ["value", "confidence"]
         return out
 
-    return walk(model_cls.model_json_schema())
+    schema = walk(model_cls.model_json_schema())
+    # Custom fields (Field Master) are found from their aliases after the
+    # reading, not asked of the model: they stay out of its schema.
+    for node in [schema, *schema.get("$defs", {}).values()]:
+        node.get("properties", {}).pop("custom", None)
+    schema.get("$defs", {}).pop("CustomHeader", None)
+    return schema
 
 
 # (model, doc_type) pairs whose response schema the model has refused in this
