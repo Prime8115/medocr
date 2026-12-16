@@ -244,6 +244,8 @@ def _save_result(db: Session, job_id: str, document_id: str, result: dict, cause
         result = record_source_page_count(result, doc.source_manifest)
         from app.services.field_config import annotate
 
+        if result.get("doc_type") == "invoice":
+            result = _improve(db, "custom fields", lambda r: _read_custom_fields(db, doc, r), result)
         result = annotate(db, doc, result)
         doc.payload = result
         doc.doc_type = result.get("doc_type", doc.doc_type)
@@ -262,6 +264,61 @@ def _save_result(db: Session, job_id: str, document_id: str, result: dict, cause
         db.rollback()
         log.exception("document %s: could not save the result", document_id)
         _fail_job(db, job_id, document_id, FAILED_MESSAGE, f"Could not save the result: {exc}")
+
+
+def _read_custom_fields(db: Session, doc: Document, result: dict) -> dict:
+    """The custom fields this bill's software enables, found where the bill
+    prints them (services/custom_fields.py)."""
+    from app.models.shop import Shop
+    from app.services import custom_fields, field_config
+
+    config = field_config.for_document(db, doc)
+    if not config:
+        return result
+    shop = db.get(Shop, doc.shop_id)
+    learned = ((shop.settings or {}) if shop else {}).get("custom_field_labels") or {}
+    return custom_fields.read(result, config, learned)
+
+
+def _learn_custom_fields(db: Session, doc: Document) -> list:
+    """An approved bill: where its supplier prints the custom values a reviewer
+    entered, and the values as Field Master samples. Never fails an approval."""
+    import copy
+
+    from app.models.field_config import FieldDefinition
+    from app.models.shop import Shop
+    from app.services import custom_fields, field_config
+
+    try:
+        config = field_config.for_document(db, doc)
+        if not config:
+            return []
+        shop = db.get(Shop, doc.shop_id)
+        settings = copy.deepcopy(shop.settings or {})
+        learned = settings.setdefault("custom_field_labels", {})
+        out = custom_fields.learn(doc.payload or {}, config, learned)
+        if out:
+            shop.settings = settings
+        partner_ids = {None}
+        from app.models.hierarchy import SoftwareProduct
+
+        product = db.get(SoftwareProduct, doc.software_id)
+        if product:
+            partner_ids.add(product.partner_id)
+        for code, values in custom_fields.approved_samples(doc.payload or {}, config).items():
+            for field in db.query(FieldDefinition).filter(FieldDefinition.code == code,
+                                                          FieldDefinition.is_builtin.is_(False)).all():
+                if field.partner_id not in partner_ids:
+                    continue
+                samples = list(field.sample_values or [])
+                for value in values:
+                    if value not in samples:
+                        samples.append(value)
+                field.sample_values = samples[-10:]
+        return out
+    except Exception:  # noqa: BLE001
+        log.exception("document %s: could not learn its custom fields", doc.id)
+        return []
 
 
 def _with_arrival(result: dict) -> dict:
@@ -1279,6 +1336,8 @@ def approve_document(
     confirmed = _learn_from_approval(db, user, doc) if doc.doc_type == "invoice" else []
     if doc.doc_type == "invoice" and learns_after_approval(db, user.shop_id):
         confirmed += _learn_corrections_at_approval(db, user, doc)
+    if doc.doc_type == "invoice" and doc.software_id:
+        confirmed += _learn_custom_fields(db, doc)
     db.add(AuditLog(shop_id=user.shop_id, actor_id=user.id, action="document.approved", target=doc.id,
                     detail={"learned": confirmed} if confirmed else None))
     db.commit()
