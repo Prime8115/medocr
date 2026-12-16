@@ -179,9 +179,19 @@ export function filledNotes(payload: unknown): string[] {
       learning_feedback?: { path: string; status: string; reason: string }[];
       learning_application?: { path: string; status: string; reason: string }[];
       exact_file_corrections?: string[];
+      field_settings?: {
+        software?: { name: string };
+        missing_mandatory?: { code: string; name: string; lines: number[] }[];
+      };
     };
   } | null)?.meta;
   const notes: string[] = [];
+  const mandatory = meta?.field_settings?.missing_mandatory ?? [];
+  if (mandatory.length) {
+    const software = meta?.field_settings?.software?.name ?? 'your software';
+    notes.push(`Needed by ${software} and still empty - fill in before approving: ${mandatory
+      .map((m) => (m.lines.length ? `${m.name} (line ${m.lines.join(', ')})` : m.name)).join(', ')}.`);
+  }
   if (meta?.exact_file_corrections?.length) {
     notes.push(`Your saved corrections from this exact file were carried into this new reading: ${meta.exact_file_corrections.map(fieldLabel).join(', ')}. Please check them against the page.`);
   }

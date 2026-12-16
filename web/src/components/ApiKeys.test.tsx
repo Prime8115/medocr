@@ -24,7 +24,7 @@ describe('ApiKeys', () => {
     fireEvent.change(screen.getByLabelText('Workspace'), { target: { value: 'w2' } });
     fireEvent.click(screen.getByText('Make key'));
     await screen.findByText('msk_abcdefgh_SECRET');
-    expect(orgApi.createApiKey).toHaveBeenCalledWith('MRBuddy', 'w2');
+    expect(orgApi.createApiKey).toHaveBeenCalledWith('MRBuddy', 'w2', undefined);
     expect(screen.getByText(/shown only once/)).toBeTruthy();
     await screen.findByText('Never');
     fireEvent.click(screen.getByText('Done'));

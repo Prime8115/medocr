@@ -7,10 +7,11 @@ import { KeyRound } from 'lucide-react';
 
 import { type ApiKey, type Workspace, createApiKey, listApiKeys, reason, revokeApiKey } from '../api/org';
 
-export default function ApiKeys({ workspaces }: { workspaces: Workspace[] }) {
+export default function ApiKeys({ workspaces, software = [] }: { workspaces: Workspace[]; software?: { code: string; name: string }[] }) {
   const [keys, setKeys] = useState<ApiKey[]>([]);
   const [name, setName] = useState('');
   const [workspace, setWorkspace] = useState('');
+  const [softwareCode, setSoftwareCode] = useState('');
   const [made, setMade] = useState<ApiKey | null>(null);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -27,7 +28,7 @@ export default function ApiKeys({ workspaces }: { workspaces: Workspace[] }) {
     e.preventDefault();
     setMessage(null);
     try {
-      setMade(await createApiKey(name.trim(), workspace));
+      setMade(await createApiKey(name.trim(), workspace, softwareCode || undefined));
       setName('');
       await load();
     } catch (err) {
@@ -71,6 +72,13 @@ export default function ApiKeys({ workspaces }: { workspaces: Workspace[] }) {
           onChange={(e) => setWorkspace(e.target.value)}>
           {workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
         </select></label>
+        {software.length > 1 && (
+          <label style={{ flex: '1 1 200px' }}>Software<select className="field-input" value={softwareCode}
+            onChange={(e) => setSoftwareCode(e.target.value)}>
+            <option value="">Named on each upload</option>
+            {software.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
+          </select></label>
+        )}
         <button className="btn-primary" type="submit" disabled={!name.trim() || !workspace}>Make key</button>
       </form>
 

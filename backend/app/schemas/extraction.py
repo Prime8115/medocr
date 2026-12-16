@@ -13,7 +13,7 @@ The OCR pipeline emits, and the API validates, this shape:
 Each leaf field is a `{ "value": <str|null>, "confidence": <float|null> }` pair so
 the UI can highlight low-confidence extractions for human review.
 """
-from typing import List, Literal, Optional
+from typing import Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ValidationError, field_validator, model_validator
 
@@ -253,6 +253,13 @@ class InvoiceLineItem(BaseModel):
     # Every column we did not recognise, kept with the supplier's own heading so
     # a layout we have never seen before is captured rather than discarded.
     extras: List[ExtraField] = []
+    # Custom fields an admin added in the Field Master, by code
+    # (services/field_config.py). Left out when there are none.
+    custom: Optional[Dict[str, Field]] = None
+
+
+class CustomHeader(BaseModel):
+    header: Dict[str, Field] = {}
 
 
 class InvoiceFields(BaseModel):
@@ -261,6 +268,7 @@ class InvoiceFields(BaseModel):
     ship_to: Party = Party()
     invoice: InvoiceMeta = InvoiceMeta()
     line_items: List[InvoiceLineItem] = []
+    custom: Optional[CustomHeader] = None
 
 
 FIELDS_MODEL = {
@@ -386,9 +394,17 @@ def validate_fields(doc_type: str, fields: dict) -> dict:
     if fields is not None and not isinstance(fields, dict):
         raise ValueError(f"Invalid {doc_type} fields: {type(fields).__name__}, not an object")
     try:
-        return model(**(fields or {})).model_dump()
+        out = model(**(fields or {})).model_dump()
     except ValidationError as exc:
         raise ValueError(f"Invalid {doc_type} fields: {exc}") from exc
+    if doc_type == "invoice":
+        # No custom fields: the reading keeps the shape it always had.
+        if not (out.get("custom") or {}).get("header"):
+            out.pop("custom", None)
+        for item in out.get("line_items") or []:
+            if not item.get("custom"):
+                item.pop("custom", None)
+    return out
 
 
 def _walk_fields(obj, path=""):

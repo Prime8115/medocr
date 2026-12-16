@@ -57,7 +57,13 @@ def invoice_user(token: Optional[str] = Depends(_bearer), key: Optional[str] = D
             raise HTTPException(status_code=401, detail="This API key no longer has access. Make a new one.")
         if not org.is_active:
             raise HTTPException(status_code=403, detail="This organisation is inactive. Contact MediScan support.")
-        return CurrentUser(user, record.shop_id)
+        caller = CurrentUser(user, record.shop_id)
+        if record.software_id:
+            from app.models.hierarchy import SoftwareProduct
+
+            product = db.get(SoftwareProduct, record.software_id)
+            object.__setattr__(caller, "api_software_code", product.code if product else None)
+        return caller
     if token:
         return get_current_user(token, db)
     raise _UNAUTHORISED
@@ -117,12 +123,13 @@ class DetailLine(BaseModel):
 class ResultOut(BaseModel):
     invoice_id: str
     status: str
+    software: Optional[str] = Field(None, description="Code of the software whose field settings apply.")
     document_kind: Optional[str] = Field(None, examples=["invoice", "credit_note"])
     overall_confidence: Optional[float] = None
     header: Dict[str, Leaf]
     details: List[DetailLine]
     open_checks: List[CheckOut] = Field([], description="Checks that failed; each must be confirmed to approve.")
-    missing_mandatory: List[str] = Field([], description="Mandatory fields left empty.")
+    missing_mandatory: List[str] = Field([], description="Codes of mandatory fields left empty; fill them in to approve.")
 
 
 class ResultUpdate(BaseModel):
@@ -197,21 +204,42 @@ def _summary(doc: Document) -> dict:
             "part_no": doc.part_no, "part_count": doc.part_count}
 
 
-def _result(doc: Document) -> ResultOut:
+def _result(doc: Document, db: Optional[Session] = None) -> ResultOut:
+    from app.services import field_config
     from app.services.ocr.choices import pending as pending_choices
     from app.services.ocr.verify import open_checks
 
     payload = doc.payload or {}
+    config = field_config.for_document(db, doc) if db is not None else None
     fields = payload.get("fields") or {}
+    missing = [m["code"] for m in field_config.missing_mandatory(fields, config)]
+    fields = field_config.filter_fields(fields, config)
     meta = payload.get("meta") or {}
     checks = [CheckOut(id=c["id"], label=c.get("label") or c["id"], message=c.get("message"))
               for c in open_checks(meta.get("verification")) if not str(c.get("id", "")).startswith("choice_")]
     checks += [CheckOut(id=c["id"], label=c.get("label") or c["id"], message="Choose before approving.")
                for c in pending_choices(meta)]
-    return ResultOut(invoice_id=doc.id, status=doc.status, document_kind=meta.get("document_kind"),
-                     overall_confidence=doc.overall_confidence,
-                     header=invoice_fields.header_of(fields, fields.get("custom")),
-                     details=invoice_fields.details_of(fields), open_checks=checks)
+    header = invoice_fields.header_of(fields, fields.get("custom"))
+    details = invoice_fields.details_of(fields)
+    if config:
+        off = field_config.disabled_codes(config)
+        header = {code: leaf for code, leaf in header.items() if code not in off}
+        custom_header, custom_detail = field_config.custom_codes(config)
+        for code in custom_header:
+            header.setdefault(code, {"value": None, "confidence": None})
+        for line in details:
+            line["fields"] = {code: leaf for code, leaf in line["fields"].items() if code not in off}
+            for code in custom_detail:
+                line["fields"].setdefault(code, {"value": None, "confidence": None})
+    software = None
+    if config and db is not None:
+        from app.models.hierarchy import SoftwareProduct
+
+        product = db.get(SoftwareProduct, doc.software_id)
+        software = product.code if product else None
+    return ResultOut(invoice_id=doc.id, status=doc.status, software=software, document_kind=meta.get("document_kind"),
+                     overall_confidence=doc.overall_confidence, header=header, details=details,
+                     open_checks=checks, missing_mandatory=missing)
 
 
 def _not_ready(doc: Document) -> None:
@@ -226,14 +254,18 @@ def _not_ready(doc: Document) -> None:
 
 @router.post("/upload", response_model=UploadOut, summary="Upload an invoice (PDF or photo)")
 async def upload_invoice(background_tasks: BackgroundTasks, file: UploadFile = File(...),
-                         allow_duplicate: bool = Form(False), db: Session = Depends(get_db),
-                         user: CurrentUser = Depends(invoice_user)):
+                         allow_duplicate: bool = Form(False),
+                         software: Optional[str] = Form(None, description="Code of the software this invoice is "
+                                                        "for, when the client uses several."),
+                         db: Session = Depends(get_db), user: CurrentUser = Depends(invoice_user)):
     """Reading starts as soon as the file is accepted; follow it with the status
     call. A file uploaded before returns the earlier invoice unless
     `allow_duplicate` is true. A PDF holding several invoices gives one each."""
     _scan_allowed(db, user)
+    key_software = getattr(user, "api_software_code", None)
     out = await docs_api.submit_document(background_tasks, file=file, doc_type="invoice",
-                                         allow_duplicate=allow_duplicate, db=db, user=user)
+                                         allow_duplicate=allow_duplicate, software=software or key_software,
+                                         db=db, user=user)
     return UploadOut(invoice_id=out.document_id, invoice_ids=out.document_ids or [out.document_id],
                      status=out.status, duplicate=out.duplicate, message=out.message)
 
@@ -302,7 +334,7 @@ def invoice_status(invoice_id: str, db: Session = Depends(get_db), user: Current
 def invoice_result(invoice_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(invoice_user)):
     doc = _invoice(db, user, invoice_id)
     _not_ready(doc)
-    return _result(doc)
+    return _result(doc, db)
 
 
 @router.put("/{invoice_id}/result", response_model=ResultOut, summary="Correct the reading")
@@ -312,14 +344,18 @@ def update_invoice_result(invoice_id: str, body: ResultUpdate, db: Session = Dep
     goes back to needs_review and must be approved again."""
     doc = _invoice(db, user, invoice_id)
     _not_ready(doc)
+    from app.services import field_config
+
     fields = (doc.payload or {}).get("fields") or {}
+    custom_header, custom_detail = field_config.custom_codes(field_config.for_document(db, doc))
     try:
-        changed = invoice_fields.apply_changes(fields, body.header, body.details)
+        changed = invoice_fields.apply_changes(fields, body.header, body.details,
+                                               header_extra=custom_header, detail_extra=custom_detail)
     except invoice_fields.UnknownField as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     docs_api.update_document(invoice_id, DocumentUpdate(fields=changed), db=db, user=user)
     db.refresh(doc)
-    return _result(doc)
+    return _result(doc, db)
 
 
 @router.post("/{invoice_id}/approve", response_model=StatusOut, summary="Approve a verified invoice")
@@ -341,7 +377,7 @@ def invoice_details(invoice_id: str, db: Session = Depends(get_db), user: Curren
     doc = _invoice(db, user, invoice_id)
     out = DetailsOut(**_summary(doc))
     if doc.status in _READY:
-        out.result = _result(doc)
+        out.result = _result(doc, db)
     out.pages = (doc.source_manifest or {}).get("processed_pages")
     if out.pages is None and doc.image_ref:
         try:
