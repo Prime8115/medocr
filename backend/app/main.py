@@ -1,4 +1,5 @@
 """MediScan OCR Connect API — application entrypoint."""
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -13,8 +14,9 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
 from app import models  # noqa: F401  (populate SQLAlchemy metadata)
-from app.api import agent, analytics, auth, connectors, documents, fields, inventory, invoices, org, partner_portal, partners, platform_orgs, problem_reports
+from app.api import agent, analytics, auth, connectors, documents, fields, inventory, invoices, org, partner_portal, partner_v1, partners, platform_orgs, problem_reports
 from app.config import settings
+from app.core.partner_auth import error_response
 from app.database import SessionLocal
 from app.services.recovery import recover_stuck_documents
 from app.services.worker import build_worker
@@ -74,6 +76,8 @@ async def limit_request_body(request: Request, call_next):
     if content_length:
         try:
             if int(content_length) > settings.max_upload_mb * 1024 * 1024:
+                if request.url.path.startswith("/api/partner/v1/"):
+                    return error_response(400, "FILE_TOO_LARGE", "The file is larger than 10 MB.", uuid.uuid4().hex)
                 return JSONResponse(status_code=413, content={"detail": "Request body too large."})
         except ValueError:
             pass
@@ -97,6 +101,9 @@ app.include_router(fields.org_router, prefix="/v1/org", tags=["Field settings"])
 app.include_router(analytics.router, prefix="/v1", tags=["Analytics"])
 # The invoice API for partner apps such as MRBuddy (docs/INVOICE_API.md).
 app.include_router(invoices.router, prefix="/api/v1/invoices", tags=["Invoice API"])
+# The API for a partner's central server (docs/PARTNER_API.md).
+app.include_router(partner_v1.router, prefix="/api/partner/v1", tags=["Partner API"])
+app.include_router(partner_v1.fallback, prefix="/api/partner/v1")
 
 # The source production deploy packages the web console here. Partner Compose
 # serves the same web app separately, so this mount stays optional in dev.

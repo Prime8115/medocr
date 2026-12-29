@@ -18,6 +18,14 @@ bcrypt.gensalt = lambda rounds=4, prefix=b"2b": _real_gensalt(rounds, prefix)
 
 
 @pytest.fixture(autouse=True)
+def _fresh_call_limits():
+    """Partner API call limits are process-wide too."""
+    from app.core.partner_auth import limiter
+
+    limiter.clear()
+
+
+@pytest.fixture(autouse=True)
 def _fresh_model_health():
     """Model rest periods are process-wide; no test inherits another's."""
     from app.services.ocr.gemini import reset_model_health

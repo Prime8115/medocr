@@ -5,5 +5,9 @@
 
 {$API_DOMAIN} {
     encode zstd gzip
-    reverse_proxy backend:8080
+    reverse_proxy backend:8080 {
+        # The caller's address, for the partner API's allowed IPs. Set here so
+        # a caller cannot send its own.
+        header_up X-Real-IP {remote_host}
+    }
 }

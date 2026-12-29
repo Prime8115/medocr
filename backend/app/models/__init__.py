@@ -19,6 +19,7 @@ from app.models.tally_export import TallyExport
 from app.models.api_key import ApiKey
 from app.models.hierarchy import ClientSoftware, Company, Customer, SoftwareProduct
 from app.models.partner_portal import DocumentFieldMapping, PartnerBusinessType, PartnerDocument, PasswordReset
+from app.models.partner_api import ApiAuthLog, PartnerApiClient, PartnerApiClientIp
 from app.models.field_config import ClientFieldOverride, FieldDefinition, FieldSettingChange, SoftwareFieldSetting
 
 __all__ = [
@@ -27,4 +28,5 @@ __all__ = [
     "SoftwareProduct", "ClientSoftware", "Company", "Customer",
     "FieldDefinition", "SoftwareFieldSetting", "ClientFieldOverride", "FieldSettingChange",
     "PartnerBusinessType", "PartnerDocument", "DocumentFieldMapping", "PasswordReset",
+    "PartnerApiClient", "PartnerApiClientIp", "ApiAuthLog",
 ]

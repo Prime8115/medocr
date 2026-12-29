@@ -199,6 +199,8 @@ class Settings(BaseSettings):
     # A PDF holding several separate invoices becomes one document per invoice.
     upload_split_invoices: bool = True
     rate_limit_per_minute: int = 60
+    # Calls a minute each partner API key may make (docs/PARTNER_API.md).
+    partner_rate_limit_per_minute: int = 300
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -1,5 +1,5 @@
 import { BrowserRouter as Router, Routes, Route, NavLink, Navigate } from 'react-router-dom';
-import { Settings as SettingsIcon, FileText, LogOut, Boxes, Truck, Flag, Building2, Users, BarChart3, Activity, Handshake, ListChecks, FileStack, UserCog } from 'lucide-react';
+import { Settings as SettingsIcon, FileText, LogOut, Boxes, Truck, Flag, Building2, Users, BarChart3, Activity, Handshake, ListChecks, FileStack, UserCog, KeyRound } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import './index.css';
@@ -20,6 +20,7 @@ import FieldSettings from './components/FieldSettings';
 import PartnerSetup from './components/PartnerSetup';
 import FieldMapping from './components/FieldMapping';
 import PartnerUsers from './components/PartnerUsers';
+import ApiCredentials from './components/ApiCredentials';
 import ChangePassword from './components/ChangePassword';
 import { ClientAnalytics, OrgAnalytics, PlatformAnalytics } from './components/Analytics';
 import WorkspaceSwitcher from './components/WorkspaceSwitcher';
@@ -61,7 +62,10 @@ function Shell() {
         {partnerAdmin && <Item to="/partner" icon={Handshake}>{user?.partner_name ?? 'Partner'} clients</Item>}
         {user?.partner_id && <Item to="/partner/setup" icon={FileStack}>Documents</Item>}
         {(partnerAdmin || user?.is_platform_admin) && <Item to="/fields" icon={ListChecks}>Field Master</Item>}
-        {partnerAdmin && <Item to="/partner/users" icon={UserCog}>Users</Item>}
+        {partnerAdmin && <>
+          <Item to="/partner/keys" icon={KeyRound}>API credentials</Item>
+          <Item to="/partner/users" icon={UserCog}>Users</Item>
+        </>}
         {user?.is_platform_admin && <>
           <Item to="/admin/analytics" icon={Activity}>Platform analytics</Item>
           <Item to="/admin/orgs" icon={Building2}>Organizations</Item>
@@ -96,6 +100,7 @@ function Shell() {
           <Route path="/partner/setup" element={user?.partner_id ? <PartnerSetup admin={partnerAdmin} /> : <Navigate to="/queue" replace />} />
           <Route path="/partner/documents/:documentId/fields" element={partnerAdmin ? <FieldMapping /> : <Navigate to={home} replace />} />
           <Route path="/partner/users" element={partnerAdmin ? <PartnerUsers /> : <Navigate to={home} replace />} />
+          <Route path="/partner/keys" element={partnerAdmin ? <ApiCredentials /> : <Navigate to={home} replace />} />
           <Route path="/fields" element={user?.is_platform_admin ? <FieldMaster scope="platform" /> : partnerAdmin ? <FieldMaster scope="partner" /> : <Navigate to={home} replace />} />
           <Route path="/partner/software/:softwareId/fields" element={partnerAdmin ? <FieldSettings /> : <Navigate to={home} replace />} />
           <Route path="/partner/clients/:orgId/software/:softwareId/fields" element={partnerAdmin ? <FieldSettings /> : <Navigate to={home} replace />} />
