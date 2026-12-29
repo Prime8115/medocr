@@ -1,5 +1,5 @@
 import { BrowserRouter as Router, Routes, Route, NavLink, Navigate } from 'react-router-dom';
-import { Settings as SettingsIcon, FileText, LogOut, Boxes, Truck, Flag, Building2, Users, BarChart3, Activity, Handshake, ListChecks, FileStack, UserCog, KeyRound, ClipboardCheck } from 'lucide-react';
+import { Settings as SettingsIcon, FileText, LogOut, Boxes, Truck, Flag, Building2, Users, BarChart3, Activity, Handshake, ListChecks, FileStack, UserCog, KeyRound, ClipboardCheck, LayoutDashboard } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import './index.css';
@@ -20,6 +20,8 @@ import FieldSettings from './components/FieldSettings';
 import PartnerSetup from './components/PartnerSetup';
 import FieldMapping from './components/FieldMapping';
 import PartnerUsers from './components/PartnerUsers';
+import PartnerDashboard from './components/PartnerDashboard';
+import PartnerScan from './components/PartnerScan';
 import ReviewRechecks from './components/ReviewRechecks';
 import ApiCredentials from './components/ApiCredentials';
 import ChangePassword from './components/ChangePassword';
@@ -40,7 +42,7 @@ function Shell() {
   const partnerAdmin = Boolean(user?.partner_id) && user?.partner_role !== 'user';
   // A login made only for the partner's portal has no bills to review.
   const portalOnly = Boolean(user?.partner_only);
-  const home = portalOnly ? '/partner/setup' : '/queue';
+  const home = portalOnly ? '/partner/dashboard' : '/queue';
   return (
     <div className="app-container">
       <aside className="sidebar glass-panel">
@@ -60,6 +62,7 @@ function Shell() {
           {user?.role === 'owner' && <Item to="/analytics" icon={BarChart3}>Analytics</Item>}
           <Item to="/organization" icon={Users}>Organization</Item>
         </>}
+        {user?.partner_id && <Item to="/partner/dashboard" icon={LayoutDashboard}>Partner dashboard</Item>}
         {partnerAdmin && <Item to="/partner" icon={Handshake}>{user?.partner_name ?? 'Partner'} clients</Item>}
         {user?.partner_id && <Item to="/partner/setup" icon={FileStack}>Documents</Item>}
         {(partnerAdmin || user?.is_platform_admin) && <Item to="/fields" icon={ListChecks}>Field Master</Item>}
@@ -99,6 +102,8 @@ function Shell() {
           <Route path="/admin/analytics/:clientId" element={user?.is_platform_admin ? <ClientAnalytics /> : <Navigate to={home} replace />} />
           <Route path="/admin/orgs" element={user?.is_platform_admin ? <PlatformOrgs /> : <Navigate to={home} replace />} />
           <Route path="/partner" element={partnerAdmin ? <PartnerConsole /> : <Navigate to={home} replace />} />
+          <Route path="/partner/dashboard" element={user?.partner_id ? <PartnerDashboard admin={partnerAdmin} /> : <Navigate to="/queue" replace />} />
+          <Route path="/partner/scans/:scanId" element={user?.partner_id ? <PartnerScan /> : <Navigate to="/queue" replace />} />
           <Route path="/partner/setup" element={user?.partner_id ? <PartnerSetup admin={partnerAdmin} /> : <Navigate to="/queue" replace />} />
           <Route path="/partner/documents/:documentId/fields" element={partnerAdmin ? <FieldMapping /> : <Navigate to={home} replace />} />
           <Route path="/partner/users" element={partnerAdmin ? <PartnerUsers /> : <Navigate to={home} replace />} />

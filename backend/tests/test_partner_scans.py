@@ -73,7 +73,7 @@ def test_a_clean_document_comes_back_in_the_same_call(db_session, soham, reader)
         org = s.get(Organization, scan.org_id)
         assert (org.name, org.partner_client_code, org.partner_id) == ("ABC Pharma Ltd.", "CMP001", soham.id)
         assert s.query(ScanFile).one().size_bytes == len(data)
-        assert scan.field_counts["expiry"] == [1, 0, 0, 0, 0]
+        assert scan.field_counts["expiry"] == [1, 0, 0, 0, 0, 0]
 
 
 def test_the_same_file_again_is_the_same_scan_and_another_file_is_refused(db_session, soham, reader):

@@ -280,6 +280,32 @@ days. For a user waiting on screen, `GET /scan/{wauid}/status` once in 5 seconds
 `GET /scans?from=&to=&documentCode=&status=&clientCompanyCode=&search=&page=&pageSize=`
 lists the key's scans, newest first.
 
+`GET /dashboard/summary?from=&to=` gives the portal's counts for this key's software.
+
+## The portal's dashboard
+
+Every login of the partner sees it. Live scans and UAT tests are shown apart.
+
+- **Scans**: totals, uploads by day, one line for each document type with its most
+  troublesome field, and the list, with filters for date, business type, document,
+  software, client, branch, user, status and WAUID or reference number. The list and
+  the summary download as Excel or CSV (up to 20,000 scans).
+- **One scan**: the document beside its result. Choosing a value outlines where it
+  stands on the page: from the PDF's own words, or by the server's local OCR for a
+  photo or scan. Also its recheck history, software details, and downloads.
+- **Recheck queue**: results in doubt nobody has settled, the longest wait first.
+- **Field accuracy**: how often each field was right the first time.
+- **Result delivery**: finished results the partner's server has not read, and
+  webhook callbacks not taken, which an admin can send again.
+
+Days are Indian days, 12 midnight to 12 midnight.
+
+## What is not in this version
+
+- A one-time code at sign-in (the document marks it optional).
+- Training of the AI model itself: a new field is learned by its labels and hint.
+- Limits are counted in one server process. Running several needs a shared store.
+
 ## Errors
 
 Every error has the same body, and `X-Trace-Id` in the headers:

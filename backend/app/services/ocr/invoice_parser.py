@@ -860,6 +860,15 @@ _BESIDE_SUPPLIER_ADDRESS = re.compile(
 _WORDS_ONLY = re.compile(r"[A-Z][A-Z&.']*(?:\s+[A-Z][A-Z&.']*){1,5}")
 
 
+_ITEM_HEADING = re.compile(r"\b(?:hsn|batch|mrp|ptr|pts|qty|quantity|cgst|sgst|igst|pack|exp|expiry|mfg|rate|disc|"
+                           r"product|taxable|amount)\b", re.I)
+
+
+def _is_item_heading(text: str) -> bool:
+    """The heading of the item table: three or more of its column names."""
+    return len({m.group(0).lower() for m in _ITEM_HEADING.finditer(text or "")}) >= 3
+
+
 def _supplier_details(lines: List[Tuple[float, str]]) -> tuple:
     """(name, address) from the supplier's block, biggest company name first."""
     candidates = [
@@ -902,6 +911,8 @@ def _supplier_details(lines: List[Tuple[float, str]]) -> tuple:
 
     address_parts = []
     for _, text in lines[index + 1:index + 6]:
+        if _is_item_heading(text):
+            break   # a bill that prints no address goes straight on to its items
         if _NOT_ADDRESS.search(text) or _COMPANY.search(text):
             continue
         # The document's own title box printed beside the address (Soham ERP:

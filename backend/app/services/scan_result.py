@@ -243,16 +243,15 @@ def compare(before: Optional[dict], after: dict, by) -> List[dict]:
 
 
 def counts(result: dict, numbers: Dict[int, str]) -> Dict[str, List[int]]:
-    """{field code: [values, missing, low confidence, invalid, corrected]}."""
+    """{field code: [values, missing, low confidence, invalid, corrected, any of these]}."""
     out: Dict[str, List[int]] = {}
     for _, e in every(result):
         code, status = numbers.get(e["fieldId"]), e["fieldStatus"]
         if code is None or status == TRAINING:
             continue
-        row = out.setdefault(code, [0, 0, 0, 0, 0])
+        row = out.setdefault(code, [0, 0, 0, 0, 0, 0])
+        wrong = [status == MISSING and bool(e["mandatory"]), status == LOW, status == INVALID, bool(e.get("correctedBy"))]
         row[0] += 1
-        row[1] += status == MISSING and bool(e["mandatory"])
-        row[2] += status == LOW
-        row[3] += status == INVALID
-        row[4] += bool(e.get("correctedBy"))
+        for i, bad in enumerate([*wrong, any(wrong)], start=1):
+            row[i] += bad
     return out

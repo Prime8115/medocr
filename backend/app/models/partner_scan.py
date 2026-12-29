@@ -56,7 +56,8 @@ class PartnerScan(Base, TimestampMixin):
     error_message = Column(String(300), nullable=True)
     # The accepted values, once confirmed, in the shape of an attempt's result.
     final_result = Column(Json, nullable=True)
-    # {field code: [values, missing, low confidence, invalid, corrected]}, for the reports.
+    # {field code: [values, missing, low confidence, invalid, corrected, any of
+    # these]}, for the reports.
     field_counts = Column(Json, nullable=True)
 
     callback_url = Column(String(300), nullable=True)

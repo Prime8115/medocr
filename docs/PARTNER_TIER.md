@@ -46,6 +46,10 @@ MediScan platform (platform admin: plans, validity, partners)
 | Suspend and reactivate a client | |
 | See usage per client: bills, pages, approvals (counts only) | |
 
+A partner whose own server sends its clients' documents through the **partner API**
+sees those scans, and only those, in its dashboard: they are the documents it sent
+itself. See [PARTNER_API.md](PARTNER_API.md).
+
 Each client's own admin still manages its users and workspaces on the
 Organization page, and may add other connections of its own.
 
