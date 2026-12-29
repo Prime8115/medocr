@@ -201,6 +201,12 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 60
     # Calls a minute each partner API key may make (docs/PARTNER_API.md).
     partner_rate_limit_per_minute: int = 300
+    partner_max_upload_mb: int = 10
+    # How long an upload waits for its result before answering PROCESSING,
+    # unless the caller says (waitSeconds).
+    partner_upload_wait_seconds: float = 25.0
+    # https://api.example.in - for links in answers. Taken from the request when unset.
+    public_base_url: Optional[str] = None
 
     @property
     def cors_origin_list(self) -> list[str]:

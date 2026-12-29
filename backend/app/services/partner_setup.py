@@ -302,3 +302,8 @@ def config_of(db: Session, document_id: int) -> Optional[Dict[str, dict]]:
 def software_type(db: Session, partner: Partner, type_id: Optional[int]) -> Optional[int]:
     """A software product's business type, checked to be this partner's."""
     return None if type_id is None else business_type(db, partner.id, type_id).id
+
+
+def issued_by_client(db: Session, document_id: Optional[int]) -> bool:
+    row = db.get(PartnerDocument, document_id) if document_id else None
+    return bool(row and row.issued_by_client)

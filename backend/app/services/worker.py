@@ -31,6 +31,7 @@ class Worker:
         self._inflight: Set[str] = set()
         self._lock = threading.Lock()
         self._last_sweep = time.monotonic()   # startup recovery has just swept
+        self._last_prune = time.monotonic() - 86_000   # a few minutes after starting, then daily
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._loop, name="ocr-worker", daemon=True)
@@ -65,6 +66,7 @@ class Worker:
             due = jobs.due_job_ids(db, limit=50)
         finally:
             db.close()
+        self._partner_scans()
 
         # A read past its deadline goes to manual entry instead of spinning on.
         for job_id in jobs.overdue_job_ids(settings.ocr_job_deadline_seconds):
@@ -81,6 +83,23 @@ class Worker:
             self._pool.submit(self._run, job_id)
             started += 1
         return started
+
+    def _partner_scans(self) -> None:
+        """Callbacks and rechecks whose time has come (services/partner_scans.py)."""
+        from app.api import documents as documents_api
+        from app.services import partner_scans
+
+        try:
+            partner_scans.tick()
+            if time.monotonic() - self._last_prune > 86_400:
+                self._last_prune = time.monotonic()
+                db = documents_api.SessionLocal()
+                try:
+                    partner_scans.prune(db)
+                finally:
+                    db.close()
+        except Exception:  # noqa: BLE001 - never keeps the bills from being read
+            log.exception("worker: partner scans pass failed")
 
     @staticmethod
     def _give_up(job_id: str) -> None:

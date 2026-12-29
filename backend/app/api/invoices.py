@@ -302,7 +302,8 @@ def invoice_history(status_filter: Optional[str] = Query(None, alias="status"),
                     db: Session = Depends(get_db), user: CurrentUser = Depends(invoice_user)):
     """Newest first. Cancelled invoices are listed only when asked for with
     status=cancelled."""
-    q = db.query(Document).filter(Document.shop_id == user.shop_id, Document.doc_type == "invoice")
+    q = db.query(Document).filter(Document.shop_id == user.shop_id, Document.doc_type == "invoice",
+                                  Document.partner_document_id.is_(None))
     if status_filter:
         q = q.filter(Document.status == status_filter)
     else:
