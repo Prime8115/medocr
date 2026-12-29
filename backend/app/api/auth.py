@@ -2,7 +2,7 @@
 workspace and admin, login, current user, switch workspace."""
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel
 from sqlalchemy import func
@@ -10,12 +10,13 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
 from app.core.security import create_access_token, hash_password, verify_password
+from app.services import logins
 from app.database import get_db
 from app.models.audit_log import AuditLog
 from app.models.organization import Organization
 from app.models.shop import Shop
 from app.models.user import User
-from app.schemas.auth import PasswordChange, Token, UserCreate, UserOut
+from app.schemas.auth import ForgotPassword, PasswordChange, ResetPassword, Token, UserCreate, UserOut
 
 router = APIRouter()
 
@@ -58,14 +59,22 @@ def register(payload: UserCreate, db: Session = Depends(get_db)):
 
 @router.post("/login", response_model=Token)
 def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
-    user = db.query(User).filter(func.lower(User.email) == form.username.strip().lower()).first()
+    """Sign in with an email or a mobile number."""
+    user = logins.find(db, form.username)
+    if user and logins.locked(user):
+        raise HTTPException(status_code=403, detail="Too many wrong passwords. Try again in 15 minutes.")
     if not user or not verify_password(form.password, user.hashed_password):
+        if user:
+            logins.wrong_password(user)
+            db.commit()
         raise HTTPException(status_code=401, detail="Incorrect email or password")
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Account disabled")
     org = db.get(Organization, user.org_id) if user.org_id else None
     if org and not org.is_active and not user.is_platform_admin:
         raise HTTPException(status_code=403, detail="This organisation is inactive. Contact MediScan support.")
+    logins.signed_in(user)
+    db.commit()
     token = create_access_token(user.id, user.shop_id, user.role)
     return Token(access_token=token)
 
@@ -86,7 +95,10 @@ def me(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
                    is_platform_admin=bool(user.is_platform_admin), org_id=user.org_id,
                    org_name=org.name if org else None, workspace_name=current.name if current else None,
                    workspaces=[{"id": s.id, "name": s.name} for s in spaces],
-                   partner_id=partner.id if partner else None, partner_name=partner.name if partner else None)
+                   partner_id=partner.id if partner else None, partner_name=partner.name if partner else None,
+                   partner_role=(user.partner_role or "admin") if partner else None,
+                   partner_only=bool(user.partner_only), must_change_password=bool(user.must_change_password),
+                   name=user.name)
 
 
 class WorkspaceSwitch(BaseModel):
@@ -123,10 +135,43 @@ def change_password(
 ):
     if not verify_password(body.current_password, user.hashed_password):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
-    user.hashed_password = hash_password(body.new_password)
+    if user.must_change_password and body.new_password == body.current_password:
+        raise HTTPException(status_code=400, detail="Choose a password other than the temporary one.")
+    logins.set_password(user.record, body.new_password)
     db.add(AuditLog(shop_id=user.shop_id, actor_id=user.id, action="user.password_changed", target=user.id))
     db.commit()
     return {"status": "ok", "message": "Password changed"}
+
+
+@router.post("/forgot-password")
+def forgot_password(body: ForgotPassword, background: BackgroundTasks, db: Session = Depends(get_db)):
+    """Email a one-time code. The answer is the same whether or not the login
+    exists, so it cannot be used to find out who has an account."""
+    from app.services import mailer
+
+    if not mailer.configured():
+        raise HTTPException(status_code=503, detail="Password reset by email is not set up. "
+                                                    "Ask your administrator to reset your password.")
+    user = logins.find(db, body.login)
+    code = logins.new_code(db, user) if user and user.is_active else None
+    db.commit()
+    if code:
+        background.add_task(mailer.send, [user.email], "Your MediScan password code",
+                            f"Your code to set a new MediScan password is {code}.\n\n"
+                            "It works once, for 15 minutes. If you did not ask for it, ignore this email.")
+    return {"status": "ok", "message": "If this login exists, a code was sent to its email."}
+
+
+@router.post("/reset-password")
+def reset_password(body: ResetPassword, db: Session = Depends(get_db)):
+    user = logins.find(db, body.login)
+    if not user or not user.is_active or not logins.use_code(db, user, body.code):
+        db.commit()   # a wrong try is counted
+        raise HTTPException(status_code=400, detail="That code is wrong or has expired.")
+    logins.set_password(user, body.new_password)
+    db.add(AuditLog(shop_id=user.shop_id, actor_id=user.id, action="user.password_reset", target=user.id))
+    db.commit()
+    return {"status": "ok", "message": "Password changed. Sign in with it."}
 
 
 class ShopGstins(BaseModel):

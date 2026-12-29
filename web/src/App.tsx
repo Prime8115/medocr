@@ -1,5 +1,7 @@
 import { BrowserRouter as Router, Routes, Route, NavLink, Navigate } from 'react-router-dom';
-import { Settings as SettingsIcon, FileText, LogOut, Boxes, Truck, Flag, Building2, Users, BarChart3, Activity, Handshake, ListChecks } from 'lucide-react';
+import { Settings as SettingsIcon, FileText, LogOut, Boxes, Truck, Flag, Building2, Users, BarChart3, Activity, Handshake, ListChecks, FileStack, UserCog } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
 import './index.css';
 
 import ReviewQueue from './components/ReviewQueue';
@@ -15,12 +17,28 @@ import PlatformPartners from './components/PlatformPartners';
 import PartnerConsole from './components/PartnerConsole';
 import FieldMaster from './components/FieldMaster';
 import FieldSettings from './components/FieldSettings';
+import PartnerSetup from './components/PartnerSetup';
+import FieldMapping from './components/FieldMapping';
+import PartnerUsers from './components/PartnerUsers';
+import ChangePassword from './components/ChangePassword';
 import { ClientAnalytics, OrgAnalytics, PlatformAnalytics } from './components/Analytics';
 import WorkspaceSwitcher from './components/WorkspaceSwitcher';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 
+function Item({ to, icon: Icon, children }: { to: string; icon: LucideIcon; children: ReactNode }) {
+  return (
+    <NavLink to={to} end={to === '/partner'} className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}><Icon size={18} /> {children}</div>
+    </NavLink>
+  );
+}
+
 function Shell() {
   const { user, signOut } = useAuth();
+  const partnerAdmin = Boolean(user?.partner_id) && user?.partner_role !== 'user';
+  // A login made only for the partner's portal has no bills to review.
+  const portalOnly = Boolean(user?.partner_only);
+  const home = portalOnly ? '/partner/setup' : '/queue';
   return (
     <div className="app-container">
       <aside className="sidebar glass-panel">
@@ -30,68 +48,26 @@ function Shell() {
           </h2>
           <div className="text-muted" style={{ fontSize: 12 }}>Admin Console</div>
         </div>
-        {user && <WorkspaceSwitcher user={user} />}
+        {user && !portalOnly && <WorkspaceSwitcher user={user} />}
 
-        <NavLink to="/queue" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <FileText size={18} /> Review Queue
-          </div>
-        </NavLink>
-        <NavLink to="/inventory" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <Boxes size={18} /> Inventory
-          </div>
-        </NavLink>
-        <NavLink to="/suppliers" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <Truck size={18} /> Suppliers
-          </div>
-        </NavLink>
-        <NavLink to="/settings" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <SettingsIcon size={18} /> Integrations
-          </div>
-        </NavLink>
-        {user?.role === 'owner' && <NavLink to="/analytics" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <BarChart3 size={18} /> Analytics
-          </div>
-        </NavLink>}
-        <NavLink to="/organization" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <Users size={18} /> Organization
-          </div>
-        </NavLink>
-        {user?.partner_id && <NavLink to="/partner" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <Handshake size={18} /> {user.partner_name ?? 'Partner'} clients
-          </div>
-        </NavLink>}
-        {(user?.partner_id || user?.is_platform_admin) && <NavLink to="/fields" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <ListChecks size={18} /> Field Master
-          </div>
-        </NavLink>}
-        {user?.is_platform_admin && <NavLink to="/admin/analytics" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <Activity size={18} /> Platform analytics
-          </div>
-        </NavLink>}
-        {user?.is_platform_admin && <NavLink to="/admin/orgs" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <Building2 size={18} /> Organizations
-          </div>
-        </NavLink>}
-        {user?.is_platform_admin && <NavLink to="/admin/partners" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <Handshake size={18} /> ERP partners
-          </div>
-        </NavLink>}
-        {user?.is_platform_admin && <NavLink to="/admin/reports" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <Flag size={18} /> Customer reports
-          </div>
-        </NavLink>}
+        {!portalOnly && <>
+          <Item to="/queue" icon={FileText}>Review Queue</Item>
+          <Item to="/inventory" icon={Boxes}>Inventory</Item>
+          <Item to="/suppliers" icon={Truck}>Suppliers</Item>
+          <Item to="/settings" icon={SettingsIcon}>Integrations</Item>
+          {user?.role === 'owner' && <Item to="/analytics" icon={BarChart3}>Analytics</Item>}
+          <Item to="/organization" icon={Users}>Organization</Item>
+        </>}
+        {partnerAdmin && <Item to="/partner" icon={Handshake}>{user?.partner_name ?? 'Partner'} clients</Item>}
+        {user?.partner_id && <Item to="/partner/setup" icon={FileStack}>Documents</Item>}
+        {(partnerAdmin || user?.is_platform_admin) && <Item to="/fields" icon={ListChecks}>Field Master</Item>}
+        {partnerAdmin && <Item to="/partner/users" icon={UserCog}>Users</Item>}
+        {user?.is_platform_admin && <>
+          <Item to="/admin/analytics" icon={Activity}>Platform analytics</Item>
+          <Item to="/admin/orgs" icon={Building2}>Organizations</Item>
+          <Item to="/admin/partners" icon={Handshake}>ERP partners</Item>
+          <Item to="/admin/reports" icon={Flag}>Customer reports</Item>
+        </>}
 
         <div style={{ marginTop: 'auto' }}>
           <div className="text-muted" style={{ padding: '0 16px', fontSize: 12, marginBottom: 8 }}>{user?.email}</div>
@@ -105,24 +81,27 @@ function Shell() {
 
       <main className="main-content">
         <Routes>
-          <Route path="/" element={<Navigate to="/queue" replace />} />
+          <Route path="/" element={<Navigate to={home} replace />} />
           <Route path="/queue" element={<ReviewQueue />} />
           <Route path="/documents/:id" element={<DocumentDetail />} />
           <Route path="/inventory" element={<Inventory />} />
           <Route path="/suppliers" element={<Suppliers />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/organization" element={<Organization />} />
-          <Route path="/analytics" element={user?.role === 'owner' ? <OrgAnalytics /> : <Navigate to="/queue" replace />} />
-          <Route path="/admin/analytics" element={user?.is_platform_admin ? <PlatformAnalytics /> : <Navigate to="/queue" replace />} />
-          <Route path="/admin/analytics/:clientId" element={user?.is_platform_admin ? <ClientAnalytics /> : <Navigate to="/queue" replace />} />
-          <Route path="/admin/orgs" element={user?.is_platform_admin ? <PlatformOrgs /> : <Navigate to="/queue" replace />} />
-          <Route path="/partner" element={user?.partner_id ? <PartnerConsole /> : <Navigate to="/queue" replace />} />
-          <Route path="/fields" element={user?.is_platform_admin ? <FieldMaster scope="platform" /> : user?.partner_id ? <FieldMaster scope="partner" /> : <Navigate to="/queue" replace />} />
-          <Route path="/partner/software/:softwareId/fields" element={user?.partner_id ? <FieldSettings /> : <Navigate to="/queue" replace />} />
-          <Route path="/partner/clients/:orgId/software/:softwareId/fields" element={user?.partner_id ? <FieldSettings /> : <Navigate to="/queue" replace />} />
-          <Route path="/admin/partners" element={user?.is_platform_admin ? <PlatformPartners /> : <Navigate to="/queue" replace />} />
-          <Route path="/admin/reports" element={user?.is_platform_admin ? <ProblemReports /> : <Navigate to="/queue" replace />} />
-          <Route path="*" element={<Navigate to="/queue" replace />} />
+          <Route path="/analytics" element={user?.role === 'owner' ? <OrgAnalytics /> : <Navigate to={home} replace />} />
+          <Route path="/admin/analytics" element={user?.is_platform_admin ? <PlatformAnalytics /> : <Navigate to={home} replace />} />
+          <Route path="/admin/analytics/:clientId" element={user?.is_platform_admin ? <ClientAnalytics /> : <Navigate to={home} replace />} />
+          <Route path="/admin/orgs" element={user?.is_platform_admin ? <PlatformOrgs /> : <Navigate to={home} replace />} />
+          <Route path="/partner" element={partnerAdmin ? <PartnerConsole /> : <Navigate to={home} replace />} />
+          <Route path="/partner/setup" element={user?.partner_id ? <PartnerSetup admin={partnerAdmin} /> : <Navigate to="/queue" replace />} />
+          <Route path="/partner/documents/:documentId/fields" element={partnerAdmin ? <FieldMapping /> : <Navigate to={home} replace />} />
+          <Route path="/partner/users" element={partnerAdmin ? <PartnerUsers /> : <Navigate to={home} replace />} />
+          <Route path="/fields" element={user?.is_platform_admin ? <FieldMaster scope="platform" /> : partnerAdmin ? <FieldMaster scope="partner" /> : <Navigate to={home} replace />} />
+          <Route path="/partner/software/:softwareId/fields" element={partnerAdmin ? <FieldSettings /> : <Navigate to={home} replace />} />
+          <Route path="/partner/clients/:orgId/software/:softwareId/fields" element={partnerAdmin ? <FieldSettings /> : <Navigate to={home} replace />} />
+          <Route path="/admin/partners" element={user?.is_platform_admin ? <PlatformPartners /> : <Navigate to={home} replace />} />
+          <Route path="/admin/reports" element={user?.is_platform_admin ? <ProblemReports /> : <Navigate to={home} replace />} />
+          <Route path="*" element={<Navigate to={home} replace />} />
         </Routes>
       </main>
     </div>
@@ -132,7 +111,8 @@ function Shell() {
 function Gate() {
   const { user, loading } = useAuth();
   if (loading) return <div className="text-muted" style={{ margin: 'auto' }}>Loading…</div>;
-  return user ? <Shell /> : <Login />;
+  if (!user) return <Login />;
+  return user.must_change_password ? <ChangePassword /> : <Shell />;
 }
 
 export default function App() {

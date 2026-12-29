@@ -9,6 +9,8 @@ interface AuthState {
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, shopName: string) => Promise<void>;
   signOut: () => void;
+  /** Read the user again, after something about them changed. */
+  refresh: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | undefined>(undefined);
@@ -41,6 +43,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       async signUp(email, password, shopName) {
         await apiRegister(email, password, shopName);
         setToken(await apiLogin(email, password));
+        setUser(await apiMe());
+      },
+      async refresh() {
         setUser(await apiMe());
       },
       signOut() {

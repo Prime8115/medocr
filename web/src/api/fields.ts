@@ -15,6 +15,11 @@ export interface FieldDef {
   is_builtin: boolean;
   is_active: boolean;
   partner_id: string | null;
+  /** How the partner API names it: number 9, "ExpDate". */
+  number?: number | null;
+  api_name?: string | null;
+  /** A regular expression the whole value must match. */
+  validation_rule?: string | null;
 }
 
 export type Requirement = 'mandatory' | 'optional';
@@ -56,7 +61,10 @@ export interface HistoryEntry {
 }
 
 export type FieldScope = 'platform' | 'partner';
-export type FieldInput = Partial<Omit<FieldDef, 'id' | 'is_builtin' | 'enabled_by_default' | 'partner_id'>>;
+export type FieldInput = Partial<Omit<FieldDef, 'id' | 'is_builtin' | 'enabled_by_default' | 'partner_id' | 'number'>> & {
+  /** Documents (their ids) that return a new field from the start. */
+  map_to?: number[];
+};
 
 const base = (scope: FieldScope) => (scope === 'platform' ? '/v1/platform/fields' : '/v1/partner/fields');
 

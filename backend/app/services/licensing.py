@@ -40,7 +40,9 @@ def smallest_plan_for(users: int, workspaces: int = 1) -> str:
 
 
 def seats_used(db: Session, org_id: str) -> int:
-    return db.query(User).filter(User.org_id == org_id, User.is_active.is_(True)).count()
+    """Active users, but not logins that only open a partner's portal."""
+    return db.query(User).filter(User.org_id == org_id, User.is_active.is_(True),
+                                 User.partner_only.is_(False)).count()
 
 
 def workspaces_used(db: Session, org_id: str) -> int:

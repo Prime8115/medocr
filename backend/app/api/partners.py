@@ -18,7 +18,7 @@ from app.models.audit_log import AuditLog
 from app.models.organization import Organization
 from app.models.partner import Partner
 from app.models.user import User
-from app.services import analytics, licensing, partners
+from app.services import analytics, licensing, partner_setup, partners
 
 router = APIRouter()
 platform_router = APIRouter()
@@ -135,6 +135,7 @@ def create_client(body: NewClient, db: Session = Depends(get_db), ctx=Depends(re
 # --- software products and the structure of each client (docs/HIERARCHY.md) -----------
 
 class SoftwareIn(BaseModel):
+    business_type_id: Optional[int] = None
     code: Optional[str] = Field(None, max_length=64)
     name: Optional[str] = Field(None, max_length=255)
     description: Optional[str] = Field(None, max_length=2000)
@@ -160,6 +161,13 @@ class ClientLocationIn(BaseModel):
 
 def _hierarchy_fail(exc):
     raise HTTPException(status_code=422, detail=str(exc))
+
+
+def _business_type(db: Session, partner: Partner, type_id: Optional[int]) -> Optional[int]:
+    try:
+        return partner_setup.software_type(db, partner, type_id)
+    except partner_setup.SetupError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc))
 
 
 def _software(db: Session, partner: Partner, software_id: str):
@@ -199,7 +207,9 @@ def add_software(body: SoftwareIn, db: Session = Depends(get_db), ctx=Depends(re
     if db.query(SoftwareProduct).filter(SoftwareProduct.partner_id == partner.id,
                                         SoftwareProduct.code == code).first():
         raise HTTPException(status_code=409, detail=f"There is already a software product with code {code}.")
-    product = SoftwareProduct(partner_id=partner.id, code=code, name=name,
+    product = SoftwareProduct(number=partner_setup.next_number(db, SoftwareProduct),
+                              business_type_id=_business_type(db, partner, body.business_type_id),
+                              partner_id=partner.id, code=code, name=name,
                               description=clean(body.description), is_active=True)
     db.add(product)
     db.flush()
@@ -227,6 +237,8 @@ def change_software(software_id: str, body: SoftwareIn, db: Session = Depends(ge
         product.name = name
     if "description" in given:
         product.description = clean(body.description)
+    if "business_type_id" in given:
+        product.business_type_id = _business_type(db, partner, body.business_type_id)
     if "is_active" in given and body.is_active is not None:
         product.is_active = bool(body.is_active)
     db.add(AuditLog(shop_id=user.shop_id, actor_id=user.id, action="partner.software_changed", target=product.id,
@@ -383,6 +395,7 @@ class NewPartner(BaseModel):
     """Partner registration: the partner, who to talk to, and - optionally -
     its first admin, an existing user or a new login made here."""
     name: str = Field(min_length=1, max_length=255)
+    code: Optional[str] = Field(None, max_length=40)
     contact_person: Optional[str] = Field(None, max_length=255)
     email: Optional[EmailStr] = None
     mobile: Optional[str] = Field(None, max_length=20)
@@ -391,6 +404,7 @@ class NewPartner(BaseModel):
 
 
 class PartnerChange(BaseModel):
+    code: Optional[str] = Field(None, max_length=40)
     name: Optional[str] = Field(None, min_length=1, max_length=255)
     is_active: Optional[bool] = None
     contact_person: Optional[str] = Field(None, max_length=255)
@@ -405,6 +419,18 @@ def _mobile(value: Optional[str]) -> Optional[str]:
     if text and not re.fullmatch(r"\+?[0-9 -]{6,20}", text):
         raise HTTPException(status_code=422, detail=f"Not a phone number: {text}")
     return text
+
+
+def _partner_code(db: Session, value: Optional[str], but: Optional[str] = None) -> Optional[str]:
+    if not (value or "").strip():
+        return None
+    try:
+        code = partner_setup.clean_code(value, 20)
+    except partner_setup.SetupError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    if db.query(Partner.id).filter(Partner.code == code, Partner.id != (but or "")).first():
+        raise HTTPException(status_code=409, detail=f"Another partner has the code {code}.")
+    return code
 
 
 class AdminGrant(BaseModel):
@@ -430,7 +456,8 @@ def list_partners(db: Session = Depends(get_db), _: User = Depends(require_platf
 
 @platform_router.post("", status_code=201)
 def create_partner(body: NewPartner, db: Session = Depends(get_db), me: User = Depends(require_platform_admin)):
-    partner = Partner(name=body.name.strip(), is_active=True, connection={},
+    partner = Partner(number=partner_setup.next_number(db, Partner), code=_partner_code(db, body.code),
+                      name=body.name.strip(), is_active=True, connection={},
                       contact_person=" ".join((body.contact_person or "").split()) or None,
                       email=str(body.email).lower() if body.email else None, mobile=_mobile(body.mobile))
     db.add(partner)
@@ -453,10 +480,11 @@ def create_partner(body: NewPartner, db: Session = Depends(get_db), me: User = D
                 _fail(exc)
             db.flush()
             admin = db.query(User).filter(User.org_id == org.id).first()
+            admin.must_change_password = True
         elif admin.partner_id and admin.partner_id != partner.id:
             db.rollback()
             raise HTTPException(status_code=409, detail="This user already administers another partner.")
-        admin.partner_id = partner.id
+        admin.partner_id, admin.partner_role = partner.id, "admin"
     db.add(AuditLog(shop_id=me.shop_id, actor_id=me.id, action="platform.partner_created", target=partner.id,
                     detail={"name": partner.name, "admin": admin.email if admin else None}))
     db.commit()
@@ -475,6 +503,8 @@ def change_partner(partner_id: str, body: PartnerChange, db: Session = Depends(g
         changed["is_active"] = body.is_active
         partner.is_active = body.is_active
     given = body.model_fields_set
+    if "code" in given:
+        changed["code"] = partner.code = _partner_code(db, body.code, but=partner.id)
     if "contact_person" in given:
         changed["contact_person"] = partner.contact_person = " ".join((body.contact_person or "").split()) or None
     if "email" in given:
@@ -499,7 +529,7 @@ def grant_admin(partner_id: str, body: AdminGrant, db: Session = Depends(get_db)
         raise HTTPException(status_code=404, detail="No user with this email. They register first.")
     if user.partner_id and user.partner_id != partner.id:
         raise HTTPException(status_code=409, detail="This user already administers another partner.")
-    user.partner_id = partner.id
+    user.partner_id, user.partner_role = partner.id, "admin"
     db.add(AuditLog(shop_id=me.shop_id, actor_id=me.id, action="platform.partner_admin_granted",
                     target=partner.id, detail={"user": user.email}))
     db.commit()
@@ -513,7 +543,10 @@ def revoke_admin(partner_id: str, user_id: str, db: Session = Depends(get_db),
     user = db.get(User, user_id)
     if user is None or user.partner_id != partner.id:
         raise HTTPException(status_code=404, detail="This user is not an admin of the partner.")
-    user.partner_id = None
+    if user.partner_only:
+        user.is_active = False   # a login that was only for this partner's portal
+    else:
+        user.partner_id = user.partner_role = None
     db.add(AuditLog(shop_id=me.shop_id, actor_id=me.id, action="platform.partner_admin_revoked",
                     target=partner.id, detail={"user": user.email}))
     db.commit()

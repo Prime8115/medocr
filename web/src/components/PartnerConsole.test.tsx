@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import PartnerConsole from './PartnerConsole';
 import * as partnerApi from '../api/partner';
 
+vi.mock('../api/partnerSetup', () => ({ listBusinessTypes: () => Promise.resolve([]), listPartnerDocuments: () => Promise.resolve([]) }));
 vi.mock('../api/partner', async (importOriginal) => {
   const real = await importOriginal<typeof import('../api/partner')>();
   return { ...real, getPartner: vi.fn(), listClients: vi.fn(), listSoftware: vi.fn().mockResolvedValue([]), partnerPlans: vi.fn(), partnerAnalytics: vi.fn(),

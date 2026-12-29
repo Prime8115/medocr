@@ -4,7 +4,7 @@ from app.models.document import Document
 from app.models.user import User
 from app.services.connectors.payload import build_push_payload
 from app.services.ocr.verify import verify_invoice
-from tests.conftest import register_and_login
+from tests.conftest import register_and_login, settle_password
 
 API = "/api/v1/invoices"
 GSTIN = "27AAACI9822K1Z9"
@@ -25,7 +25,7 @@ def _setup(client, db_session):
     assert client.post("/v1/platform/partners", headers=platform, json={
         "name": "Soham ERP Solutions", "admin_email": "pratik@soham.example",
         "admin_password": "password123"}).status_code == 201
-    partner = _login(client, "pratik@soham.example")
+    partner = settle_password(client, "pratik@soham.example", "password123")
     pdis = client.post("/v1/partner/software", headers=partner, json={"code": "PDISPLUS", "name": "PDIS Plus"}).json()
     orgs = {}
     for name, email in (("ABC Pharma", "admin@abc.example"), ("XYZ Pharma", "admin@xyz.example")):

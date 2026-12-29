@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Boolean, ForeignKey
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -21,5 +21,16 @@ class User(Base, TimestampMixin):
     # Admin of an ERP partner's client list (models/partner.py), on top of
     # this user's own organisation and workspaces.
     partner_id = Column(String(32), ForeignKey("partners.id"), nullable=True, index=True)
+    # Within the partner: "admin" changes its setup, "user" only looks.
+    # Empty is an admin from before there were roles.
+    partner_role = Column(String(16), nullable=True)
+    # A login made only for the partner's portal: no bills, no licence seat.
+    partner_only = Column(Boolean, default=False, nullable=False)
+    name = Column(String(255), nullable=True)
+    mobile = Column(String(20), nullable=True, unique=True)
+    must_change_password = Column(Boolean, default=False, nullable=False)
+    failed_logins = Column(Integer, default=0, nullable=False)
+    locked_until = Column(DateTime(timezone=True), nullable=True)
+    last_login_at = Column(DateTime(timezone=True), nullable=True)
 
     shop = relationship("Shop", back_populates="users")

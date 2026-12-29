@@ -18,6 +18,7 @@ from app.models.supplier_column_lesson import SupplierColumnLesson
 from app.models.tally_export import TallyExport
 from app.models.api_key import ApiKey
 from app.models.hierarchy import ClientSoftware, Company, Customer, SoftwareProduct
+from app.models.partner_portal import DocumentFieldMapping, PartnerBusinessType, PartnerDocument, PasswordReset
 from app.models.field_config import ClientFieldOverride, FieldDefinition, FieldSettingChange, SoftwareFieldSetting
 
 __all__ = [
@@ -25,4 +26,5 @@ __all__ = [
     "SupplierLabel", "DocumentCorrection", "SupplierColumnLesson", "TallyExport", "ApiKey",
     "SoftwareProduct", "ClientSoftware", "Company", "Customer",
     "FieldDefinition", "SoftwareFieldSetting", "ClientFieldOverride", "FieldSettingChange",
+    "PartnerBusinessType", "PartnerDocument", "DocumentFieldMapping", "PasswordReset",
 ]

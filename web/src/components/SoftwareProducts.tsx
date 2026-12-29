@@ -2,17 +2,20 @@
  * The partner's software products (PDISPLUS, Drugplus, MRBuddy...). Clients are
  * given the products they use; each product will carry default field settings.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Boxes, Plus } from 'lucide-react';
 
 import { addSoftware, changeSoftware, type SoftwareProduct } from '../api/partner';
+import { listBusinessTypes, type BusinessType } from '../api/partnerSetup';
 
 export default function SoftwareProducts({ products, run }: {
   products: SoftwareProduct[];
   run: (action: () => Promise<unknown>, done: string) => Promise<boolean>;
 }) {
   const [form, setForm] = useState({ code: '', name: '' });
+  const [types, setTypes] = useState<BusinessType[]>([]);
+  useEffect(() => { listBusinessTypes().then(setTypes).catch(() => setTypes([])); }, []);
 
   return (
     <div className="glass-card" style={{ marginBottom: 16 }}>
@@ -25,7 +28,7 @@ export default function SoftwareProducts({ products, run }: {
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
             <thead>
               <tr className="text-muted" style={{ textAlign: 'left', fontSize: 12 }}>
-                <th style={{ padding: '6px 4px' }}>Code</th><th>Name</th><th>Clients</th><th />
+                <th style={{ padding: '6px 4px' }}>Code</th><th>Name</th>{types.length > 0 && <th>Business type</th>}<th>Clients</th><th />
               </tr>
             </thead>
             <tbody>
@@ -39,6 +42,13 @@ export default function SoftwareProducts({ products, run }: {
                         if (v && v !== p.name) run(() => changeSoftware(p.id, { name: v }), `${p.code} renamed.`);
                       }} />
                   </td>
+                  {types.length > 0 && <td>
+                    <select className="field-input" aria-label={`Business type of ${p.code}`} value={p.business_type_id ?? ''}
+                      onChange={(e) => run(() => changeSoftware(p.id, { business_type_id: e.target.value ? Number(e.target.value) : null }), `${p.code} saved.`)}>
+                      <option value="">None</option>
+                      {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                    </select>
+                  </td>}
                   <td>{p.clients ?? 0}</td>
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                     <Link className="btn-secondary" style={{ marginRight: 6, textDecoration: 'none' }} to={`/partner/software/${p.id}/fields`}>Field settings</Link>

@@ -183,6 +183,14 @@ class Settings(BaseSettings):
     # processed-source behavior remains available but originals are not kept.
     source_encryption_keys: str = ""
 
+    # --- Email (alerts and password codes); nothing is sent without it ---
+    smtp_host: Optional[str] = None
+    smtp_port: int = 587
+    smtp_starttls: bool = True
+    smtp_user: Optional[str] = None
+    smtp_password: Optional[str] = None
+    smtp_from: Optional[str] = None
+
     # --- Limits ---
     max_upload_mb: int = 25
     # Photos larger than this (longest side, pixels) are scaled down at upload:

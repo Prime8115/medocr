@@ -2,7 +2,7 @@
 customers - for a partner's client and a direct customer alike."""
 from app.models.organization import Organization
 from app.models.user import User
-from tests.conftest import register_and_login
+from tests.conftest import register_and_login, settle_password
 
 GSTIN = "27AAACI9822K1Z9"
 
@@ -27,9 +27,7 @@ def _partner(client, db_session):
     assert (body["contact_person"], body["email"], body["mobile"]) == ("Pratik Patel", "partner@example.com",
                                                                      "9876543210")
     assert [a["email"] for a in body["admins"]] == ["pratik@soham.example"]
-    token = client.post("/v1/auth/login", data={"username": "pratik@soham.example",
-                                                "password": "password123"}).json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}, admin, body["id"]
+    return settle_password(client, "pratik@soham.example", "password123"), admin, body["id"]
 
 
 def _client(client, partner, name="ABC Pharma", email="admin@abc.example"):
@@ -96,8 +94,7 @@ def test_another_partners_product_cannot_be_assigned(client, db_session):
     abc = _client(client, partner)
     other = client.post("/v1/platform/partners", headers=admin, json={
         "name": "Other ERP", "admin_email": "o@other.example", "admin_password": "password123"})
-    other_headers = {"Authorization": "Bearer " + client.post(
-        "/v1/auth/login", data={"username": "o@other.example", "password": "password123"}).json()["access_token"]}
+    other_headers = settle_password(client, "o@other.example", "password123")
     foreign = client.post("/v1/partner/software", headers=other_headers, json={"code": "X", "name": "X"}).json()
     assert other.status_code == 201
     r = client.put(f"/v1/partner/clients/{abc['id']}/software", headers=partner, json={"software_ids": [foreign["id"]]})
