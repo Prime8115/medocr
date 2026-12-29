@@ -32,7 +32,7 @@ from app.models.partner_scan import (
 from app.models.shop import Shop
 from app.models.user import User
 from app.services import (
-    corrections, field_config, intake, invoice_fields, jobs, licensing, lifecycle, original_source, partner_fields,
+    corrections, field_config, field_training, intake, invoice_fields, jobs, licensing, lifecycle, original_source, partner_fields,
     partner_setup, scan_result, scan_webhooks,
 )
 from app.services.logins import now
@@ -261,7 +261,8 @@ def _read(job_id: str) -> None:
 def settings_of(db: Session, scan: PartnerScan):
     """(field settings, threshold in percent, custom fields' accuracy)."""
     row = db.get(PartnerDocument, scan.document_type_id)
-    return partner_setup.config_of(db, row.id), row.confidence_threshold, {}
+    config = partner_setup.config_of(db, row.id)
+    return config, row.confidence_threshold, field_training.measured(db, row.id, config)
 
 
 def answer(db: Session, scan: PartnerScan, doc: Document) -> dict:
@@ -439,6 +440,27 @@ def recalculate(db: Session, doc: Document, fields: dict) -> None:
     doc.payload = field_config.annotate(db, doc, payload)
 
 
+def apply_values(fields: dict, config: Dict[str, dict], header: List[dict], details: List[dict]) -> set:
+    """Put the values a person gave into a reading. Returns {(row, code)}."""
+    codes, given = field_codes(config), set()
+    for entry in header:
+        code = codes.get(entry["field_id"])
+        if code is None or config[code]["field_type"] != "header":
+            raise ApiError(400, "INVALID_REQUEST", f"{entry['field_id']} is not a header field of this document.")
+        set_leaf(fields, config, code, None, entry["value"])
+        given.add((None, code))
+    for row in sorted(details, key=lambda r: r["row_no"]):
+        if not 1 <= row["row_no"] <= len(fields.get("line_items") or []) + 1:
+            raise ApiError(400, "INVALID_REQUEST", f"There is no row {row['row_no']}.")
+        for entry in row["fields"]:
+            code = codes.get(entry["field_id"])
+            if code is None or config[code]["field_type"] == "header":
+                raise ApiError(400, "INVALID_REQUEST", f"{entry['field_id']} is not an item field of this document.")
+            set_leaf(fields, config, code, row["row_no"], entry["value"])
+            given.add((row["row_no"], code))
+    return given
+
+
 def confirm(db: Session, scan: PartnerScan, header: List[dict], details: List[dict], user_code: str,
             voucher_no: Optional[str]) -> None:
     """The user accepted the result, with these corrections. The document is
@@ -451,21 +473,8 @@ def confirm(db: Session, scan: PartnerScan, header: List[dict], details: List[di
         raise ApiError(409, "SCAN_FAILED", f"{scan.wauid} was not read, so there is nothing to confirm.")
     doc = db.get(Document, scan.document_id)
     config = partner_setup.config_of(db, scan.document_type_id)
-    codes = field_codes(config)
     fields = copy.deepcopy((doc.payload or {}).get("fields") or {})
-    for entry in header:
-        code = codes.get(entry["field_id"])
-        if code is None or config[code]["field_type"] != "header":
-            raise ApiError(400, "INVALID_REQUEST", f"{entry['field_id']} is not a header field of this document.")
-        set_leaf(fields, config, code, None, entry["value"])
-    for row in sorted(details, key=lambda r: r["row_no"]):
-        if not 1 <= row["row_no"] <= len(fields.get("line_items") or []) + 1:
-            raise ApiError(400, "INVALID_REQUEST", f"There is no row {row['row_no']}.")
-        for entry in row["fields"]:
-            code = codes.get(entry["field_id"])
-            if code is None or config[code]["field_type"] == "header":
-                raise ApiError(400, "INVALID_REQUEST", f"{entry['field_id']} is not an item field of this document.")
-            set_leaf(fields, config, code, row["row_no"], entry["value"])
+    given = apply_values(fields, config, header, details)
     before = copy.deepcopy(doc.payload or {})
     try:
         recalculate(db, doc, fields)
@@ -474,6 +483,7 @@ def confirm(db: Session, scan: PartnerScan, header: List[dict], details: List[di
     corrections.record(db, doc.shop_id, doc.id, before, before.get("fields") or {}, doc.payload["fields"], None)
     doc.status = lifecycle.APPROVED
     _learn(db, doc)
+    field_training.from_confirmation(db, scan, doc, config, {code for _, code in given})
 
     shown = answer(db, scan, doc)
     scan_result.compare((last_answer(db, scan) or ScanAttempt(result=None)).result, shown, scan_result.CONFIRM)
@@ -504,6 +514,7 @@ def tick() -> None:
     try:
         webhooks = scan_webhooks.due(db)
         rechecks = scan_rechecks.due(db)
+        samples = field_training.due(db)
         # Read, but not settled: its last step was interrupted.
         cut = now() - timedelta(minutes=1)
         stranded = [d for (d,) in db.query(PartnerScan.document_id).join(
@@ -527,6 +538,8 @@ def tick() -> None:
         launch(scan_webhooks.deliver, webhook_id)
     for recheck_id in rechecks:
         launch(scan_rechecks.run, recheck_id)
+    for sample_id in samples:
+        launch(field_training.run, sample_id)
 
 
 def prune(db: Session) -> int:

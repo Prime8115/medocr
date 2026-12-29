@@ -268,3 +268,26 @@ def used(client: PartnerApiClient, ip: Optional[str]) -> bool:
         return False
     client.last_used_at, client.last_used_ip = now(), (ip or "")[:50] or None
     return True
+
+
+def warn_expiring(db: Session) -> int:
+    """Tell each partner, once, about a key that expires within 30 days."""
+    from app.services import field_training, mailer
+
+    told = 0
+    soon = today() + timedelta(days=30)
+    for client in db.query(PartnerApiClient).filter(PartnerApiClient.is_active.is_(True),
+                                                    PartnerApiClient.expires_on.isnot(None),
+                                                    PartnerApiClient.expires_on <= soon,
+                                                    PartnerApiClient.expires_on >= today()):
+        if client.warned_expiry == client.expires_on:
+            continue
+        partner = db.get(Partner, client.partner_id)
+        if mailer.send(field_training.people(db, partner), f"MediScan: API key {client.client_id} expires soon",
+                       f"The MediScan API key {client.client_id} expires on {client.expires_on.isoformat()}. After that "
+                       "your software's calls are refused.\n\nSet a later expiry date under API credentials in the "
+                       "MediScan portal."):
+            client.warned_expiry = client.expires_on
+            db.commit()
+            told += 1
+    return told

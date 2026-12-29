@@ -180,7 +180,27 @@ def _process_job(db: Session, job: OcrJob) -> None:
             _fail_job(db, job_id, document_id, _public_message(failure), cause)
             return
 
+    if doc.partner_document_id and cause is None:
+        result = _ask_partner_fields(db, doc, result, data, job.content_type)
     _save_result(db, job_id, document_id, result, cause)
+
+
+def _ask_partner_fields(db: Session, doc: Document, result: dict, data: bytes, content_type: str) -> dict:
+    """The partner's own fields its labels do not find, asked of the AI
+    (services/custom_ai.py) before the result is saved."""
+    from app.services import custom_ai, field_config
+
+    config = field_config.for_document(db, doc)
+    learned = _learned_labels(db, doc)
+    db.commit()   # nothing is held in the database while the AI answers
+    return custom_ai.fill(result, config, learned, data, content_type)
+
+
+def _learned_labels(db: Session, doc: Document) -> dict:
+    from app.models.shop import Shop
+
+    shop = db.get(Shop, doc.shop_id)
+    return ((shop.settings or {}) if shop else {}).get("custom_field_labels") or {}
 
 
 def _buyer(db: Session, doc: Document) -> dict:
@@ -296,15 +316,10 @@ def _partner_follow_up(document_id: str) -> None:
 def _read_custom_fields(db: Session, doc: Document, result: dict) -> dict:
     """The custom fields this bill's software enables, found where the bill
     prints them (services/custom_fields.py)."""
-    from app.models.shop import Shop
     from app.services import custom_fields, field_config
 
     config = field_config.for_document(db, doc)
-    if not config:
-        return result
-    shop = db.get(Shop, doc.shop_id)
-    learned = ((shop.settings or {}) if shop else {}).get("custom_field_labels") or {}
-    return custom_fields.read(result, config, learned)
+    return custom_fields.read(result, config, _learned_labels(db, doc)) if config else result
 
 
 def _learn_custom_fields(db: Session, doc: Document) -> list:

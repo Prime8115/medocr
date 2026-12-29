@@ -60,6 +60,27 @@ Codes never change once made: programs use them.
 These are fixed. MediScan's other fields are numbered from 101 (header) and 301
 (item), and a partner's own fields from 1001.
 
+### Training a new field
+
+A partner's own field is not returned at once. It is `TRAINING`, with no value and
+never counted as missing, until MediScan is shown to read it well on that
+document. **Field Master → Training of your fields** shows each one:
+
+- A **sample** is a document with the field's right value: one an admin uploads,
+  or a LIVE scan a user confirmed with a value for the field. UAT scans do not
+  count.
+- MediScan reads the sample by the labels in the field's aliases and hint, then by
+  asking the AI in the words of the hint, and compares. It learns the label the
+  right value stands under. Each sample is judged only with what the *others*
+  taught.
+- With at least 10 samples and 90% of the last 20 right, the field is **Active** and
+  is returned. With 20 samples and less, it **needs samples**: clearer ones, or a
+  better hint. The partner's contact and admins are emailed either way.
+- An active field that falls below 75% goes back to training.
+- *Return it now anyway* gives the field before that, marked `LOW_CONFIDENCE`.
+
+What is trained is where to find the field, not the AI model itself.
+
 ### Format rules
 
 A custom field's format rule is a regular expression the whole value must match.
@@ -68,7 +89,8 @@ repeated choice, look-around and back-references.
 
 ### Email
 
-A forgotten password is reset with a code by email, which needs `SMTP_HOST` and
+A forgotten password is reset with a code by email. The partner is also emailed when
+a field's training ends and 30 days before a key expires. All of it needs `SMTP_HOST` and
 `SMTP_FROM` (and usually `SMTP_USER` and `SMTP_PASSWORD`) on the server. Without
 them, an admin resets the password in **Users**.
 
@@ -209,6 +231,15 @@ POST /scan/{wauid}/recheck
 - Asking again for the recheck already running gives that one. Otherwise a scan
   being checked gives `409 STILL_PROCESSING`; after the document's limit,
   `409 RECHECK_LIMIT_REACHED`.
+
+### When MediScan's people check it
+
+MediScan can put a partner's rechecks through its own review, under **ERP partners
+→ Our people check its rechecks**. A recheck the automatic pass cannot settle then
+waits in **Partner rechecks**, the longest wait first, and `retryAfterSeconds` is
+300. A reviewer compares the document with the reading and finishes it; what they
+corrected has `correctedBy: MEDISCAN_REVIEW`. Switch it on only when someone is
+there: these rechecks wait for a person. Switching it off finishes them as they are.
 
 ## Confirm
 

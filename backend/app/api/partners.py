@@ -404,6 +404,8 @@ class NewPartner(BaseModel):
 
 
 class PartnerChange(BaseModel):
+    # MediScan's people check what automatic rechecks leave in doubt.
+    review_enabled: Optional[bool] = None
     code: Optional[str] = Field(None, max_length=40)
     name: Optional[str] = Field(None, min_length=1, max_length=255)
     is_active: Optional[bool] = None
@@ -502,6 +504,13 @@ def change_partner(partner_id: str, body: PartnerChange, db: Session = Depends(g
     if body.is_active is not None and body.is_active != partner.is_active:
         changed["is_active"] = body.is_active
         partner.is_active = body.is_active
+    if body.review_enabled is not None and body.review_enabled != partner.review_enabled:
+        changed["review_enabled"] = partner.review_enabled = body.review_enabled
+        if not body.review_enabled:
+            from app.services import scan_reviews
+
+            db.commit()
+            changed["rechecks_finished"] = scan_reviews.nobody_there(db, partner)
     given = body.model_fields_set
     if "code" in given:
         changed["code"] = partner.code = _partner_code(db, body.code, but=partner.id)

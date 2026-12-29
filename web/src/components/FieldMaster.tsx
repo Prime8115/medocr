@@ -9,6 +9,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { ListChecks, Plus } from 'lucide-react';
 
 import { reason } from '../api/org';
+import FieldTraining from './FieldTraining';
 import { listPartnerDocuments, type PartnerDocument } from '../api/partnerSetup';
 import { addField, changeField, listFields, type FieldDef, type FieldInput, type FieldScope } from '../api/fields';
 
@@ -155,6 +156,8 @@ export default function FieldMaster({ scope }: { scope: FieldScope }) {
           </form>
         )}
       </div>
+
+      {scope === 'partner' && <FieldTraining fields={fields} />}
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
         {(['header', 'detail'] as const).map((k) => (

@@ -32,6 +32,9 @@ class Partner(Base, TimestampMixin):
     # The webhook signing secret every client connection uses, so the
     # partner verifies all its clients with one key.
     secret_ref = Column(String(255), nullable=True)
+    # MediScan's people check what an automatic recheck leaves in doubt. On only
+    # when someone is there to do it: a recheck then waits for them.
+    review_enabled = Column(Boolean, nullable=False, default=False)
     # The workspace the partner's own portal logins belong to. It holds no
     # bills, and those logins use no licence seat.
     portal_shop_id = Column(String(32), ForeignKey("shops.id", use_alter=True, name="fk_partners_portal_shop"),

@@ -4,17 +4,19 @@ partner's logins may look at the business types and documents."""
 from datetime import date
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.core.deps import require_partner_admin, require_partner_user
 from app.database import get_db
 from app.models.audit_log import AuditLog
+from app.models.field_training import FieldTraining, FieldTrainingSample
 from app.models.hierarchy import SoftwareProduct
 from app.models.partner_api import UAT, BOTH, ApiAuthLog, PartnerApiClient
 from app.models.user import User
-from app.services import api_clients
+from app.services import api_clients, field_training, intake, partner_scans
 from app.services import partner_setup as setup
 from app.services import partner_users
 
@@ -377,3 +379,92 @@ def api_client_log(client_id: int, db: Session = Depends(get_db), ctx=Depends(re
             .order_by(ApiAuthLog.id.desc()).limit(100).all())
     return [{"id": r.id, "at": r.created_at.isoformat(), "event": r.event, "ip": r.request_ip, "reason": r.reason}
             for r in rows]
+
+
+# --- training the partner's own fields ------------------------------------------------------------
+
+class Force(BaseModel):
+    forced: bool
+
+
+def _training(db: Session, partner, training_id: int) -> FieldTraining:
+    t = db.get(FieldTraining, training_id)
+    if t is None:
+        raise HTTPException(status_code=404, detail="Training not found.")
+    with _Refusals(db):
+        setup.document(db, partner.id, t.document_id)
+    return t
+
+
+@router.get("/trainings")
+def list_trainings(db: Session = Depends(get_db), ctx=Depends(require_partner_admin)):
+    """Each of the partner's own fields on each document that returns it."""
+    documents = {d["id"]: d for d in setup.document_views(db, ctx[1].id)}
+    rows = (db.query(FieldTraining).filter(FieldTraining.document_id.in_(list(documents) or [0]))
+            .order_by(FieldTraining.id).all())
+    mapped = {(d, f["code"]) for d in {t.document_id for t in rows}
+              for f in setup.mapping_view(db, ctx[1].id, setup.document(db, ctx[1].id, d)) if f["mapped"]}
+    db.commit()
+    return [{**field_training.view(db, t), "document": documents[t.document_id]["name"],
+             "business_type": documents[t.document_id]["business_type_code"]}
+            for t in rows if (t.document_id, t.field_code) in mapped]
+
+
+@router.get("/trainings/{training_id}/samples")
+def list_samples(training_id: int, db: Session = Depends(get_db), ctx=Depends(require_partner_admin)):
+    t = _training(db, ctx[1], training_id)
+    rows = (db.query(FieldTrainingSample).filter(FieldTrainingSample.training_id == t.id)
+            .order_by(FieldTrainingSample.id.desc()).limit(100).all())
+    return [field_training.sample_view(s) for s in rows]
+
+
+@router.post("/trainings/{training_id}/samples", status_code=201)
+def add_sample(training_id: int, file: UploadFile = File(...),
+               expected: List[str] = Form(..., description="The right value; for an item field, one for each row"),
+               db: Session = Depends(get_db), ctx=Depends(require_partner_admin)):
+    """A document with the right value of the field. It is read in the
+    background, and the field is measured again."""
+    user, partner = ctx
+    t = _training(db, partner, training_id)
+    values = [" ".join(v.split())[:200] for v in expected]
+    if not any(values):
+        raise HTTPException(status_code=422, detail="Give the right value as it is printed on the document.")
+    data = file.file.read(settings.partner_max_upload_mb * 1024 * 1024 + 1)
+    if len(data) > settings.partner_max_upload_mb * 1024 * 1024:
+        raise HTTPException(status_code=413, detail=f"A sample is at most {settings.partner_max_upload_mb} MB.")
+    try:
+        prepared = intake.prepare(data, file.content_type, file.filename)
+    except intake.UploadRejected as exc:
+        raise HTTPException(status_code=400, detail=exc.message)
+    sample = field_training.add_upload(db, t, prepared, file.filename or prepared.filename, values, user.id)
+    _audit(db, user, "training_sample_added", t.id, {"field": t.field_code})
+    db.commit()
+    sample_id = sample.id
+    partner_scans.launch(field_training.run, sample_id)
+    return field_training.sample_view(db.get(FieldTrainingSample, sample_id, populate_existing=True))
+
+
+@router.delete("/trainings/{training_id}/samples/{sample_id}")
+def delete_sample(training_id: int, sample_id: int, db: Session = Depends(get_db),
+                  ctx=Depends(require_partner_admin)):
+    user, partner = ctx
+    t = _training(db, partner, training_id)
+    sample = db.get(FieldTrainingSample, sample_id)
+    if sample is None or sample.training_id != t.id:
+        raise HTTPException(status_code=404, detail="Sample not found.")
+    field_training.remove(db, sample)
+    _audit(db, user, "training_sample_deleted", t.id, {"field": t.field_code})
+    db.commit()
+    return field_training.view(db, t)
+
+
+@router.put("/trainings/{training_id}/forced")
+def force_training(training_id: int, body: Force, db: Session = Depends(get_db),
+                   ctx=Depends(require_partner_admin)):
+    """Return the field now, before it has reached its target - or stop doing so."""
+    user, partner = ctx
+    t = _training(db, partner, training_id)
+    t.forced = body.forced
+    _audit(db, user, "training_forced", t.id, {"field": t.field_code, "forced": body.forced})
+    db.commit()
+    return field_training.view(db, t)

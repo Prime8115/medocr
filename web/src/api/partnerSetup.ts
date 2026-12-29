@@ -99,3 +99,55 @@ export async function changePartnerUser(id: string, body: { name?: string; mobil
 export async function resetPartnerUserPassword(id: string, password: string): Promise<PartnerUser> {
   return (await api.post(`/v1/partner/users/${id}/password`, { password })).data as PartnerUser;
 }
+
+// --- training the partner's own fields ----------------------------------------------
+
+export interface Training {
+  id: number;
+  document_id: number;
+  document: string;
+  business_type: string;
+  field_code: string;
+  status: 'PENDING' | 'TRAINING' | 'ACTIVE' | 'NEEDS_SAMPLES';
+  /** Whether the API returns the field now. */
+  returned: boolean;
+  forced: boolean;
+  accuracy: number | null;
+  target: number;
+  samples: number;
+  waiting: number;
+  enough: number;
+  message: string | null;
+  labels: string[];
+}
+export interface TrainingSample {
+  id: number;
+  source: 'ADMIN_UPLOAD' | 'CONFIRMED_SCAN';
+  file_name: string | null;
+  scan_id: number | null;
+  expected: string | string[];
+  found: string | (string | null)[] | null;
+  correct: boolean | null;
+  label: string | null;
+  error: string | null;
+  waiting: boolean;
+}
+
+export async function listTrainings(): Promise<Training[]> {
+  return (await api.get('/v1/partner/trainings')).data as Training[];
+}
+export async function listTrainingSamples(id: number): Promise<TrainingSample[]> {
+  return (await api.get(`/v1/partner/trainings/${id}/samples`)).data as TrainingSample[];
+}
+export async function addTrainingSample(id: number, file: File, expected: string[]): Promise<TrainingSample> {
+  const form = new FormData();
+  form.append('file', file);
+  expected.forEach((v) => form.append('expected', v));
+  return (await api.post(`/v1/partner/trainings/${id}/samples`, form, { timeout: 120000 })).data as TrainingSample;
+}
+export async function deleteTrainingSample(id: number, sampleId: number): Promise<void> {
+  await api.delete(`/v1/partner/trainings/${id}/samples/${sampleId}`);
+}
+export async function forceTraining(id: number, forced: boolean): Promise<void> {
+  await api.put(`/v1/partner/trainings/${id}/forced`, { forced });
+}

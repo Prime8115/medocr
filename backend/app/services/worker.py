@@ -87,7 +87,7 @@ class Worker:
     def _partner_scans(self) -> None:
         """Callbacks and rechecks whose time has come (services/partner_scans.py)."""
         from app.api import documents as documents_api
-        from app.services import partner_scans
+        from app.services import api_clients, partner_scans
 
         try:
             partner_scans.tick()
@@ -96,6 +96,7 @@ class Worker:
                 db = documents_api.SessionLocal()
                 try:
                     partner_scans.prune(db)
+                    api_clients.warn_expiring(db)
                 finally:
                     db.close()
         except Exception:  # noqa: BLE001 - never keeps the bills from being read
