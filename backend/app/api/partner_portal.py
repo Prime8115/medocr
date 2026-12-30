@@ -1,6 +1,7 @@
 """The partner's portal: business types, documents, their fields, and the
 partner's own logins (docs/PARTNER_API.md). Admins change them; any of the
 partner's logins may look at the business types and documents."""
+from datetime import date
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -10,7 +11,10 @@ from sqlalchemy.orm import Session
 from app.core.deps import require_partner_admin, require_partner_user
 from app.database import get_db
 from app.models.audit_log import AuditLog
+from app.models.hierarchy import SoftwareProduct
+from app.models.partner_api import UAT, BOTH, ApiAuthLog, PartnerApiClient
 from app.models.user import User
+from app.services import api_clients
 from app.services import partner_setup as setup
 from app.services import partner_users
 
@@ -267,3 +271,109 @@ def reset_user_password(user_id: str, body: TemporaryPassword, db: Session = Dep
     _audit(db, user, "user_password_reset", person.id)
     db.commit()
     return partner_users.view(person)
+
+
+# --- API keys ----------------------------------------------------------------------------------
+
+class AllowedIp(BaseModel):
+    address: str = Field(max_length=50)
+    description: Optional[str] = Field(None, max_length=100)
+
+
+class NewApiClient(BaseModel):
+    software_id: str
+    environment: str = UAT
+    ips: List[AllowedIp] = []
+    webhook_url: Optional[str] = None
+    delivery_mode: str = BOTH
+    expires_on: Optional[date] = None
+
+
+class ApiClientChange(BaseModel):
+    ips: Optional[List[AllowedIp]] = None
+    webhook_url: Optional[str] = None
+    delivery_mode: Optional[str] = None
+    expires_on: Optional[date] = None
+    is_active: Optional[bool] = None
+
+
+class Regenerate(BaseModel):
+    # False when the old secret leaked: it stops at once.
+    keep_old: bool = True
+
+
+def _api_client(db: Session, partner, client_id: int) -> PartnerApiClient:
+    client = db.get(PartnerApiClient, client_id)
+    if client is None or client.partner_id != partner.id:
+        raise HTTPException(status_code=404, detail="API key not found.")
+    return client
+
+
+@router.get("/api-clients")
+def list_api_clients(db: Session = Depends(get_db), ctx=Depends(require_partner_admin)):
+    rows = (db.query(PartnerApiClient).filter(PartnerApiClient.partner_id == ctx[1].id)
+            .order_by(PartnerApiClient.is_active.desc(), PartnerApiClient.id).all())
+    return [api_clients.view(db, c) for c in rows]
+
+
+@router.post("/api-clients", status_code=201)
+def add_api_client(body: NewApiClient, db: Session = Depends(get_db), ctx=Depends(require_partner_admin)):
+    """A key for one software product. Its secrets are in this answer only."""
+    user, partner = ctx
+    software = db.get(SoftwareProduct, body.software_id)
+    if software is None or software.partner_id != partner.id:
+        raise HTTPException(status_code=404, detail="Software product not found.")
+    with _Refusals(db):
+        client, secret, webhook_secret = api_clients.create(
+            db, partner, software=software, environment=body.environment, ips=[ip.model_dump() for ip in body.ips],
+            webhook_url=body.webhook_url, delivery_mode=body.delivery_mode, expires_on=body.expires_on,
+            actor_id=user.id)
+    _audit(db, user, "api_key_made", client.id, {"client_id": client.client_id})
+    db.commit()
+    return {**api_clients.view(db, client), "client_secret": secret, "webhook_secret": webhook_secret}
+
+
+@router.patch("/api-clients/{client_id}")
+def change_api_client(client_id: int, body: ApiClientChange, db: Session = Depends(get_db),
+                      ctx=Depends(require_partner_admin)):
+    user, partner = ctx
+    values = body.model_dump(exclude_unset=True)
+    if values.get("ips", []) is None:
+        values.pop("ips")
+    client = _api_client(db, partner, client_id)
+    with _Refusals(db):
+        api_clients.change(db, client, values, user.id)
+    _audit(db, user, "api_key_changed", client.id, {"client_id": client.client_id, "changed": sorted(values)})
+    db.commit()
+    return api_clients.view(db, client)
+
+
+@router.post("/api-clients/{client_id}/regenerate")
+def regenerate_api_client(client_id: int, body: Optional[Regenerate] = None, db: Session = Depends(get_db),
+                          ctx=Depends(require_partner_admin)):
+    user, partner = ctx
+    client = _api_client(db, partner, client_id)
+    secret = api_clients.regenerate(db, client, user.id, keep_old=body.keep_old if body else True)
+    _audit(db, user, "api_key_regenerated", client.id, {"client_id": client.client_id})
+    db.commit()
+    return {**api_clients.view(db, client), "client_secret": secret}
+
+
+@router.post("/api-clients/{client_id}/webhook-secret")
+def new_webhook_secret(client_id: int, db: Session = Depends(get_db), ctx=Depends(require_partner_admin)):
+    user, partner = ctx
+    client = _api_client(db, partner, client_id)
+    secret = api_clients.new_webhook_secret(db, client, user.id)
+    _audit(db, user, "api_key_webhook_secret_changed", client.id, {"client_id": client.client_id})
+    db.commit()
+    return {**api_clients.view(db, client), "webhook_secret": secret}
+
+
+@router.get("/api-clients/{client_id}/log")
+def api_client_log(client_id: int, db: Session = Depends(get_db), ctx=Depends(require_partner_admin)):
+    """Its last tokens, refusals and changes."""
+    client = _api_client(db, ctx[1], client_id)
+    rows = (db.query(ApiAuthLog).filter(ApiAuthLog.api_client_id == client.id)
+            .order_by(ApiAuthLog.id.desc()).limit(100).all())
+    return [{"id": r.id, "at": r.created_at.isoformat(), "event": r.event, "ip": r.request_ip, "reason": r.reason}
+            for r in rows]

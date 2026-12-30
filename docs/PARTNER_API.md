@@ -71,3 +71,65 @@ repeated choice, look-around and back-references.
 A forgotten password is reset with a code by email, which needs `SMTP_HOST` and
 `SMTP_FROM` (and usually `SMTP_USER` and `SMTP_PASSWORD`) on the server. Without
 them, an admin resets the password in **Users**.
+
+## Keys and tokens
+
+**API credentials** makes one key for each software product and environment. The
+client ID, client secret and webhook signing secret are shown once.
+
+- A **LIVE** key works only from the addresses listed for it. A **UAT** key with
+  none listed works from anywhere. Both run on the same MediScan server; a scan
+  belongs to the environment of the key that sent it, and neither sees the
+  other's.
+- **Regenerate** makes a new secret; the old one works for 7 more days. If the
+  old one leaked, *replace it now* stops it at once. Either way the tokens
+  already given stop, so the next call gets `401 INVALID_TOKEN` and a new token.
+- **Disable** stops the key and its tokens immediately.
+- Five wrong secrets in a row, from an allowed address, lock the key for 15
+  minutes. Tokens already given keep working.
+
+Base URL: `https://<mediscan-host>/api/partner/v1`. JSON in UTF-8, names in
+camelCase, HTTPS only.
+
+```
+POST /auth/token
+{ "clientId": "ms_soham_mfr_live", "clientSecret": "..." }
+
+200 { "accessToken": "...", "tokenType": "Bearer", "expiresIn": 3600, "partnerId": 1,
+      "software": {...}, "businessType": { "id": 1, "code": "MFR", "name": "Manufacturer" } }
+```
+
+Keep the token and use it for every client and every invoice of that software
+until fewer than 5 minutes remain. Send it as `Authorization: Bearer ...`.
+
+| Method and path | |
+|---|---|
+| `GET /business-types` | The business type of this key |
+| `GET /documents?businessTypeCode=MFR` | Its documents, with threshold and recheck limit |
+| `GET /documents/{documentCode}/fields` | The fields a scan returns, in order |
+
+### Behind a proxy
+
+MediScan takes the caller's address from the `X-Real-IP` header its own proxy
+sets, and only when the connection comes from this machine or a private network.
+The proxy must overwrite that header, as `deploy/nginx.example.conf` and
+`partner-deploy/Caddyfile` do.
+
+### Errors
+
+Every error has the same body, and `X-Trace-Id` in the headers:
+
+```
+{ "error": { "code": "WAUID_ALREADY_USED", "message": "...", "traceId": "8c1f..." } }
+```
+
+| HTTP | Code |
+|---|---|
+| 400 | `INVALID_REQUEST`, `INVALID_FILE_TYPE`, `FILE_TOO_LARGE`, `INVALID_WAUID` |
+| 401 | `INVALID_CREDENTIALS`, `TOKEN_EXPIRED`, `INVALID_TOKEN`, `CLIENT_LOCKED` |
+| 403 | `BUSINESS_TYPE_NOT_ALLOWED`, `IP_NOT_ALLOWED`, `CLIENT_DISABLED` |
+| 404 | `WAUID_NOT_FOUND`, `DOCUMENT_NOT_FOUND` |
+| 409 | `WAUID_ALREADY_USED`, `RECHECK_LIMIT_REACHED`, `ALREADY_CONFIRMED` |
+| 422 | `DOC_NOT_CONFIGURED`, `UNREADABLE_DOCUMENT` |
+| 429 | `RATE_LIMITED`, with `Retry-After` |
+| 500, 503 | `SERVER_ERROR`: send it again with the same WAUID |
