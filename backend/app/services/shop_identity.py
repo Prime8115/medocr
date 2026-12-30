@@ -23,12 +23,19 @@ from typing import Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from app.models.document import Document
+from app.models.partner_portal import PartnerDocument
 from app.models.shop import Shop
 from app.services import lifecycle
 from app.services.ocr.invoice_header import gstin_is_valid
 
 # Enough approved bills to learn from; recent ones first.
 _LEARN_FROM = 200
+
+
+def _bought(db: Session):
+    """Leaves out bills the client issued itself: on those the buyer is its customer."""
+    issued = db.query(PartnerDocument.id).filter(PartnerDocument.issued_by_client.is_(True))
+    return Document.partner_document_id.is_(None) | Document.partner_document_id.notin_(issued.scalar_subquery())
 
 
 def own_gstins(db: Session, shop_id: str) -> List[str]:
@@ -42,7 +49,7 @@ def own_gstins(db: Session, shop_id: str) -> List[str]:
                 out.append(g)
         seen: Counter = Counter()
         docs = (db.query(Document)
-                .filter(Document.shop_id == shop_id, Document.doc_type == "invoice",
+                .filter(Document.shop_id == shop_id, Document.doc_type == "invoice", _bought(db),
                         Document.status.in_([lifecycle.APPROVED, lifecycle.PUSHED]))
                 .order_by(Document.created_at.desc()).limit(_LEARN_FROM).all())
         for doc in docs:
@@ -68,7 +75,7 @@ def own_identity(db: Session, shop_id: str) -> Dict[str, Optional[str]]:
         shop = db.get(Shop, shop_id)
         names: Dict[str, Counter] = {g: Counter() for g in gstins}
         docs = (db.query(Document)
-                .filter(Document.shop_id == shop_id, Document.doc_type == "invoice",
+                .filter(Document.shop_id == shop_id, Document.doc_type == "invoice", _bought(db),
                         Document.status.in_([lifecycle.APPROVED, lifecycle.PUSHED]))
                 .order_by(Document.created_at.desc()).limit(_LEARN_FROM).all())
         for doc in docs:

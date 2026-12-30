@@ -19,6 +19,10 @@ class Shop(Base, TimestampMixin):
     # The client company this location belongs to (models/hierarchy.py).
     company_id = Column(String(32), ForeignKey("companies.id"), nullable=True, index=True)
 
+    # UAT or LIVE when this workspace holds what the partner API sent for the
+    # client: test documents never teach the real ones.
+    api_environment = Column(String(10), nullable=True)
+
     organization = relationship("Organization", back_populates="workspaces")
 
     users = relationship("User", back_populates="shop", cascade="all, delete-orphan")

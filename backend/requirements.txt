@@ -1,7 +1,7 @@
 # --- Web framework ---
 fastapi==0.111.0
 uvicorn[standard]==0.30.1
-python-multipart==0.0.9
+python-multipart==0.0.37   # 0.0.9 takes seconds over some 10 MB uploads, holding up every request
 
 # --- Config & validation ---
 pydantic-settings>=2.2.0

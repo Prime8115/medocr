@@ -158,7 +158,7 @@ def _process_job(db: Session, job: OcrJob) -> None:
     failure: Optional[Exception] = None
     try:
         result = process_document(document_id, data, job.content_type, job.doc_type, on_progress=_on_progress,
-                                  own_gstins=own_identity(db, doc.shop_id),
+                                  own_gstins=_buyer(db, doc),
                                   lessons=_shop_lessons(db, doc.shop_id))
     except OCRError as exc:
         db.rollback()
@@ -181,6 +181,14 @@ def _process_job(db: Session, job: OcrJob) -> None:
             return
 
     _save_result(db, job_id, document_id, result, cause)
+
+
+def _buyer(db: Session, doc: Document) -> dict:
+    """The shop's own GSTINs: it is the buyer on every bill but the ones a
+    partner's client issues itself (a sales invoice)."""
+    from app.services.partner_setup import issued_by_client
+
+    return {} if issued_by_client(db, doc.partner_document_id) else own_identity(db, doc.shop_id)
 
 
 def _shop_lessons(db: Session, shop_id: str) -> dict:
@@ -259,11 +267,30 @@ def _save_result(db: Session, job_id: str, document_id: str, result: dict, cause
         if cause:
             db.add(AuditLog(shop_id=doc.shop_id, actor_id=None, action="document.manual_entry",
                             target=doc.id, detail={"cause": cause[:2000]}))
+        _tell_partner(db, doc)
         db.commit()
     except Exception as exc:  # noqa: BLE001
         db.rollback()
         log.exception("document %s: could not save the result", document_id)
         _fail_job(db, job_id, document_id, FAILED_MESSAGE, f"Could not save the result: {exc}")
+        return
+    _partner_follow_up(document_id)
+
+
+def _tell_partner(db: Session, doc: Document) -> None:
+    """A document its partner sent: its scan takes the outcome, in the same
+    transaction as the document itself."""
+    if doc.partner_document_id:
+        from app.services import partner_scans
+
+        partner_scans.document_done(db, doc)
+
+
+def _partner_follow_up(document_id: str) -> None:
+    """What comes after that is saved: callbacks, the rest of a recheck."""
+    from app.services import partner_scans
+
+    partner_scans.follow_up(document_id)
 
 
 def _read_custom_fields(db: Session, doc: Document, result: dict) -> dict:
@@ -464,7 +491,9 @@ def _mark_failed(db: Session, document_id: str, message: str, cause: Optional[st
             # Kept where an operator can query it after the server log rotates.
             db.add(AuditLog(shop_id=doc.shop_id, actor_id=None, action="document.failed",
                             target=doc.id, detail={"cause": cause[:2000]}))
+        _tell_partner(db, doc)
         db.commit()
+        _partner_follow_up(document_id)
 
 
 @router.post("/", response_model=DocumentResponse)
@@ -682,8 +711,9 @@ def list_documents(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """List documents for the caller's shop only (tenancy enforced)."""
-    q = db.query(Document).filter(Document.shop_id == user.shop_id)
+    """List documents for the caller's shop only (tenancy enforced). What a
+    partner's server sent is followed in the partner's portal, not here."""
+    q = db.query(Document).filter(Document.shop_id == user.shop_id, Document.partner_document_id.is_(None))
     if status_filter:
         q = q.filter(Document.status == status_filter)
     if doc_type:
@@ -781,7 +811,8 @@ def forget_supplier_lesson(lesson_id: str, db: Session = Depends(get_db), user: 
 def _get_owned_document(document_id: str, db: Session, user: User) -> Document:
     doc = (
         db.query(Document)
-        .filter(Document.id == document_id, Document.shop_id == user.shop_id)
+        .filter(Document.id == document_id, Document.shop_id == user.shop_id,
+                Document.partner_document_id.is_(None))
         .first()
     )
     if not doc:

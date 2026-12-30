@@ -14,7 +14,7 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
 from app import models  # noqa: F401  (populate SQLAlchemy metadata)
-from app.api import agent, analytics, auth, connectors, documents, fields, inventory, invoices, org, partner_portal, partner_v1, partners, platform_orgs, problem_reports
+from app.api import agent, analytics, auth, connectors, documents, fields, inventory, invoices, org, partner_portal, partner_scans_v1, partner_v1, partners, platform_orgs, problem_reports
 from app.config import settings
 from app.core.partner_auth import error_response
 from app.database import SessionLocal
@@ -103,6 +103,7 @@ app.include_router(analytics.router, prefix="/v1", tags=["Analytics"])
 app.include_router(invoices.router, prefix="/api/v1/invoices", tags=["Invoice API"])
 # The API for a partner's central server (docs/PARTNER_API.md).
 app.include_router(partner_v1.router, prefix="/api/partner/v1", tags=["Partner API"])
+app.include_router(partner_scans_v1.router, prefix="/api/partner/v1", tags=["Partner API"])
 app.include_router(partner_v1.fallback, prefix="/api/partner/v1")
 
 # The source production deploy packages the web console here. Partner Compose

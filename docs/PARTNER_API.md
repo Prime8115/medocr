@@ -115,7 +115,141 @@ sets, and only when the connection comes from this machine or a private network.
 The proxy must overwrite that header, as `deploy/nginx.example.conf` and
 `partner-deploy/Caddyfile` do.
 
-### Errors
+## Sending a document
+
+```
+POST /scan/upload        multipart/form-data
+file             = INV_7781.pdf          PDF, JPG or PNG, up to 10 MB
+businessTypeCode = MFR
+documentCode     = PURCH_INV
+wauid            = WA-MFR-CMP001-20261225-000123
+softwareInfo     = { "softwareName": "Soham Pharma ERP", "softwareVersion": "5.2.1",
+                     "clientCompanyCode": "CMP001", "clientCompanyName": "ABC Pharma Ltd.",
+                     "userCode": "U045", "userName": "Ramesh",
+                     "branchCode", "machineName" or "deviceId", "financialYear", "referenceNo", "extra": {} }
+callbackUrl      = https://...           optional; replaces the key's webhook URL
+waitSeconds      = 0-30                  optional; 25 unless given
+```
+
+- **200** with the result when it is ready in time. **202** with
+  `"status": "PROCESSING"` when it is not: it goes on, and the result follows by
+  webhook, `/status` or the changes feed.
+- **A WAUID** is 1 to 50 letters, digits, `-` and `_`, unique for the partner in
+  each environment. The same WAUID with the same file gives the scan already
+  there, with `"duplicate": true`; with a different file, `409
+  WAUID_ALREADY_USED`. So a call that timed out is always safe to send again.
+- **One WAUID is one document.** A PDF holding several invoices is not split.
+- **The client** is made in MediScan the first time its `clientCompanyCode`
+  arrives, or found when the partner already has a client whose ERP client ID is
+  that code. A client suspended in MediScan gets `403 CLIENT_COMPANY_SUSPENDED`.
+  Its LIVE and UAT scans are kept apart, so tests never teach real readings.
+- These scans are followed in the partner's portal. They do not appear in the
+  client's own MediScan review queue.
+
+## The result
+
+`GET /scan/{wauid}`, and the answer of an upload that finished in time:
+
+```
+{ "scanId": 50231, "wauid": "...", "businessType": "MFR", "documentCode": "PURCH_INV",
+  "status": "RECHECK_REQUIRED", "attemptNo": 1, "resultAttemptNo": 1, "overallConfidence": 91.4, "pages": 2,
+  "header":  [ { "fieldId": 1, "fieldName": "CompanyName", "value": "...", "confidence": 98.2,
+                 "mandatory": true, "fieldStatus": "OK" }, ... ],
+  "details": [ { "rowNo": 1, "fields": [ ... ] } ],
+  "validations": [ { "code": "LOW_CONFIDENCE", "fieldId": 9, "fieldName": "ExpDate", "rowNo": 1, "message": "..." } ],
+  "documentUrl": "https://.../files/...", "processedOn": "2026-12-25T10:42:18+05:30" }
+```
+
+| Status | |
+|---|---|
+| `PROCESSING` | Being read |
+| `SUCCESS` | Every mandatory field found, every value at or above the threshold, no check failed |
+| `RECHECK_REQUIRED` | Something in `validations` needs a look |
+| `RECHECK_IN_PROGRESS` | `header` and `details` are still the attempt before, named by `resultAttemptNo` |
+| `RECHECKED` | The new result; what is still in doubt is in `validations` |
+| `CONFIRMED` | Accepted, with the final values |
+| `FAILED` | `error` says why: `UNREADABLE_DOCUMENT` (scan it again) or `READING_UNAVAILABLE` (ask for a document recheck later) |
+
+`fieldStatus` is `OK`, `LOW_CONFIDENCE`, `MISSING`, `INVALID`, `TRAINING` or
+`CORRECTED`. An optional field that is `MISSING` does not ask for a recheck.
+
+`validations` codes: `MANDATORY_MISSING`, `LOW_CONFIDENCE`, `INVALID_GSTIN`,
+`INVALID_FORMAT`, `INVALID_DATE`, `TOTAL_MISMATCH`, `ITEM_COUNT_MISMATCH`,
+`UNREADABLE_PAGE`, `NOT_RECHECKED`, and `CHECK_FAILED` for MediScan's other
+checks. A check is told only when it is about a mapped field.
+
+Values are text: money as `18450.00`, dates as `2026-12-20`, `ExpDate` as
+`08/28`, quantities and percents without trailing zeros. A value that is not of
+its kind comes back as printed, `INVALID`.
+
+`documentUrl` opens the file for 15 minutes without a token.
+`GET /scan/{wauid}/file?attemptNo=` gives it with one.
+`GET /scan/{wauid}/attempts` gives every attempt with its own values and the
+recheck that asked for it.
+
+## Recheck
+
+```
+POST /scan/{wauid}/recheck
+{ "level": "FIELD", "reason": "Address missing, expiry unclear", "waitSeconds": 30,
+  "requestedBy": { "userCode": "U045", "userName": "Ramesh" },
+  "fields": [ { "fieldId": 4 }, { "fieldId": 9, "rowNo": 1, "userValue": "08/28" } ] }
+```
+
+- `FIELD` asks again about up to 12 fields and leaves the rest alone.
+- `DOCUMENT` reads the whole document again, then asks about each field still in
+  doubt. To send a clearer file, use multipart/form-data with `level`, `file`,
+  and `requestedBy` as JSON.
+- Without `waitSeconds` the answer is always **202** with `recheckId`. With it,
+  **200** and the full result when it is ready in time.
+- A changed field has `previousValue` and `correctedBy`; `changedFields` lists them.
+- A `userValue` is checked against the page. Where the two agree it is accepted;
+  where they differ, the page's value stays, marked `LOW_CONFIDENCE`. The user's
+  own value goes in with the confirmation.
+- Asking again for the recheck already running gives that one. Otherwise a scan
+  being checked gives `409 STILL_PROCESSING`; after the document's limit,
+  `409 RECHECK_LIMIT_REACHED`.
+
+## Confirm
+
+```
+POST /scan/{wauid}/confirm
+{ "confirmedBy": { "userCode": "U045" }, "erpVoucherNo": "PI/26-27/00981",
+  "header": [ { "fieldId": 4, "value": "..." } ],
+  "details": [ { "rowNo": 1, "fields": [ { "fieldId": 9, "value": "08/28" } ] } ] }
+```
+
+Send only what the user changed; the rest is accepted as it was. A `rowNo` one
+past the last adds a row. The corrections teach MediScan this client's supplier.
+A confirmed scan is closed: it cannot be rechecked or confirmed again.
+
+## Getting results
+
+Each key is set to `WEBHOOK`, `POLLING` or `BOTH`.
+
+**Webhook.** MediScan posts to the callback URL when a scan or recheck is done:
+
+```
+X-MediScan-Timestamp: 1798188000
+X-MediScan-Signature: sha256=<HMAC-SHA256(webhook secret, timestamp + "." + body)>
+{ "event": "RECHECK_COMPLETED", "wauid": "...", "scanId": 50231, "status": "RECHECKED", "attemptNo": 2, "timestamp": "..." }
+```
+
+Events: `SCAN_COMPLETED`, `RECHECK_COMPLETED`, `SCAN_FAILED`. Compute the
+signature over the body exactly as received, refuse a timestamp older than 5
+minutes, answer 2xx within 10 seconds, then read the result with the API. An
+unanswered callback is sent again after 1 minute, 5 minutes, 30 minutes and 2
+hours.
+
+**Polling.** `GET /scans/changes?afterChangeId=N&limit=200` gives every change of
+status since N, in order. Keep `nextAfterChangeId` and send it next time. Once a
+minute for each key, or at once while `hasMore` is true. Changes are kept for 90
+days. For a user waiting on screen, `GET /scan/{wauid}/status` once in 5 seconds.
+
+`GET /scans?from=&to=&documentCode=&status=&clientCompanyCode=&search=&page=&pageSize=`
+lists the key's scans, newest first.
+
+## Errors
 
 Every error has the same body, and `X-Trace-Id` in the headers:
 
@@ -127,9 +261,9 @@ Every error has the same body, and `X-Trace-Id` in the headers:
 |---|---|
 | 400 | `INVALID_REQUEST`, `INVALID_FILE_TYPE`, `FILE_TOO_LARGE`, `INVALID_WAUID` |
 | 401 | `INVALID_CREDENTIALS`, `TOKEN_EXPIRED`, `INVALID_TOKEN`, `CLIENT_LOCKED` |
-| 403 | `BUSINESS_TYPE_NOT_ALLOWED`, `IP_NOT_ALLOWED`, `CLIENT_DISABLED` |
+| 403 | `BUSINESS_TYPE_NOT_ALLOWED`, `IP_NOT_ALLOWED`, `CLIENT_DISABLED`, `CLIENT_COMPANY_SUSPENDED` |
 | 404 | `WAUID_NOT_FOUND`, `DOCUMENT_NOT_FOUND` |
-| 409 | `WAUID_ALREADY_USED`, `RECHECK_LIMIT_REACHED`, `ALREADY_CONFIRMED` |
+| 409 | `WAUID_ALREADY_USED`, `RECHECK_LIMIT_REACHED`, `ALREADY_CONFIRMED`, `STILL_PROCESSING`, `SCAN_FAILED` |
 | 422 | `DOC_NOT_CONFIGURED`, `UNREADABLE_DOCUMENT` |
 | 429 | `RATE_LIMITED`, with `Retry-After` |
 | 500, 503 | `SERVER_ERROR`: send it again with the same WAUID |
