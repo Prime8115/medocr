@@ -3,8 +3,7 @@ result, have it checked again, confirm it, and follow what changed."""
 import asyncio
 import json
 import time
-from datetime import date, datetime, timedelta, timezone
-from datetime import time as day_time
+from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Literal, Optional
 from urllib.parse import quote
 
@@ -25,8 +24,9 @@ from app.models.partner_portal import PartnerBusinessType, PartnerDocument
 from app.models.partner_scan import (
     FAILED, PROCESSING, RECHECK_IN_PROGRESS, SCAN_STATUSES, PartnerScan, ScanAttempt, ScanFile, ScanRecheck,
 )
-from app.services import api_clients, partner_scans, scan_rechecks
+from app.services import api_clients, partner_dashboard, partner_scans, scan_rechecks
 from app.services.logins import aware, now
+from app.services.partner_dashboard import day_start
 from app.services.partner_setup import SetupError
 
 router = APIRouter(route_class=PartnerRoute)
@@ -303,10 +303,6 @@ def changes(after_change_id: int = Query(0, alias="afterChangeId", ge=0), limit:
             "nextAfterChangeId": rows[-1].id if rows else after_change_id, "hasMore": more}
 
 
-def day_start(day: date) -> datetime:
-    return datetime.combine(day, day_time.min, tzinfo=api_clients.INDIA).astimezone(timezone.utc)
-
-
 @router.get("/scans")
 def scans(from_date: Optional[date] = Query(None, alias="from"), to_date: Optional[date] = Query(None, alias="to"),
           document_code: Optional[str] = Query(None, alias="documentCode"), status: Optional[str] = Query(None),
@@ -346,6 +342,27 @@ def scans(from_date: Optional[date] = Query(None, alias="from"), to_date: Option
          "clientCompanyCode": s.client_code, "branchCode": s.branch_code, "userCode": s.user_code,
          "referenceNo": s.reference_no, "uploadedOn": india(s.created_at),
          "lastStatusChangedOn": india(s.status_changed_at), "erpVoucherNo": s.erp_voucher_no} for s in rows]}
+
+
+@router.get("/dashboard/summary")
+def dashboard_summary(from_date: Optional[date] = Query(None, alias="from"),
+                      to_date: Optional[date] = Query(None, alias="to"),
+                      caller: ApiCaller = Depends(api_caller), db: Session = Depends(get_db)):
+    """The portal's numbers for this key's software: the last 30 days unless said."""
+    try:
+        out = partner_dashboard.summary(db, caller.partner.id, partner_dashboard.Filters(
+            from_date, to_date, caller.client.environment, software_id=caller.software.id))
+    except ValueError as exc:
+        raise ApiError(400, "INVALID_REQUEST", str(exc))
+    t = out["totals"]
+    return {"from": out["from"], "to": out["to"], "total": t["uploaded"], "success": t["success"],
+            "confirmed": t["confirmed"], "recheckRequired": t["recheck_required"],
+            "recheckInProgress": t["recheck_in_progress"], "processing": t["processing"], "failed": t["failed"],
+            "averageConfidence": t["average_confidence"], "documents": [
+                {"businessTypeCode": d["business_type_code"], "documentCode": d["document_code"],
+                 "documentName": d["document"], "total": d["uploaded"], "success": d["success"],
+                 "recheck": d["recheck"], "processing": d["processing"], "failed": d["failed"],
+                 "averageConfidence": d["average_confidence"]} for d in out["documents"]]}
 
 
 # --- the file ----------------------------------------------------------------------------------------------

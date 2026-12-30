@@ -76,6 +76,9 @@ def require_scan_licence(user: CurrentUser = Depends(get_current_user), db: Sess
     """The user, when their organisation's licence lets them scan a bill."""
     from app.services.licensing import LicenceError, check_can_scan
 
+    if user.partner_only:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="This login is for the partner portal. It does not scan bills.")
     try:
         check_can_scan(db.get(Organization, user.org_id) if user.org_id else None)
     except LicenceError as exc:

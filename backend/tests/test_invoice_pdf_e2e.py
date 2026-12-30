@@ -189,3 +189,10 @@ def test_pack_and_hsn_are_captured():
     assert item["pack"]["value"] == "10 X 10"
     assert item["hsn"]["value"] == "30049039"
     assert item["gst_percent"]["value"] == "12.0"      # CGST 6 + SGST 6
+
+
+def test_the_item_heading_is_not_the_suppliers_address():
+    """This bill prints no address: the lines after the supplier's GSTIN are the
+    table's own heading, once returned as its address with full confidence."""
+    supplier = _run(n_items=3)["fields"]["supplier"]
+    assert supplier["name"]["value"] and not (supplier.get("address") or {}).get("value")

@@ -209,6 +209,10 @@ def test_a_portal_user_changes_the_password_then_only_looks(client, db_session, 
                          ("get", "/v1/partner/clients"), ("get", "/v1/partner/fields")):
         assert getattr(client, method)(path, headers=person, **({"json": {}} if method == "post" else {})
                                        ).status_code == 403, path
+    from tests.conftest import sample_image
+
+    assert client.post("/v1/documents/", headers=person,
+                       files={"file": ("a.png", sample_image(), "image/png")}).status_code == 403
     # The logins' own organisation is nobody's customer.
     names = [o["name"] for o in client.get("/v1/platform/orgs", headers=ops).json()]
     assert "Soham ERP Solutions portal" not in names
