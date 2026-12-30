@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.models.document import Document
 from app.models.field_config import DETAIL, HEADER, MANDATORY, OPTIONAL
+from app.models.field_training import FieldTraining, FieldTrainingSample
 from app.models.hierarchy import SoftwareProduct
 from app.models.partner import Partner
 from app.models.partner_portal import DocumentFieldMapping, PartnerBusinessType, PartnerDocument
@@ -192,6 +193,10 @@ def change_document(db: Session, row: PartnerDocument, values: dict) -> PartnerD
 def delete_document(db: Session, row: PartnerDocument) -> None:
     if db.query(Document.id).filter(Document.partner_document_id == row.id).first():
         raise SetupError(f"{row.name} has scans. Deactivate it instead.", 409)
+    if db.query(FieldTrainingSample.id).join(FieldTraining, FieldTraining.id == FieldTrainingSample.training_id) \
+            .filter(FieldTraining.document_id == row.id).first():
+        raise SetupError(f"{row.name} has training samples. Deactivate it instead.", 409)
+    db.query(FieldTraining).filter(FieldTraining.document_id == row.id).delete()
     db.query(DocumentFieldMapping).filter(DocumentFieldMapping.document_id == row.id).delete()
     db.delete(row)
     db.flush()
@@ -258,6 +263,9 @@ def set_mapping(db: Session, partner_id: str, row: PartnerDocument, chosen: List
         if code not in seen:
             db.delete(m)
     db.flush()
+    from app.services import field_training
+
+    field_training.ensure(db, row.id, [code for code in seen if not known[code]["is_builtin"]])
 
 
 def map_field(db: Session, partner_id: str, row: PartnerDocument, code: str) -> None:
@@ -275,14 +283,18 @@ def copy_mapping(db: Session, partner_id: str, source: PartnerDocument, target: 
     set_mapping(db, partner_id, target, [{"code": m.field_code, "mandatory": m.mandatory} for m in rows])
 
 
-def config_of(db: Session, document_id: int) -> Optional[Dict[str, dict]]:
+def config_of(db: Session, document_id: int, taught: bool = True) -> Optional[Dict[str, dict]]:
     """The field settings a scan of this document is read with: the shape
-    services/field_config.effective gives, header fields first, in order."""
+    services/field_config.effective gives, header fields first, in order.
+    `taught` adds the labels its training samples showed."""
+    from app.services import field_training
+
     row = db.get(PartnerDocument, document_id)
     if row is None:
         return None
     partner_id = db.get(PartnerBusinessType, row.business_type_id).partner_id
     mapped = _mapping(db, row.id)
+    trainings = field_training.of_document(db, row.id) if taught else {}
     out = {}
     for f in available_fields(db, partner_id):
         m = mapped.get(f["code"])
@@ -290,6 +302,8 @@ def config_of(db: Session, document_id: int) -> Optional[Dict[str, dict]]:
         aliases = list(f["aliases"])
         if not f["is_builtin"]:
             aliases += [a for a in partner_fields.quoted_labels(f["description"]) if a not in aliases]
+            if f["code"] in trainings:
+                aliases += [a for a in trainings[f["code"]].labels or [] if a not in aliases]
         out[f["code"]] = {
             "enabled": on, "requirement": MANDATORY if on and m.mandatory else OPTIONAL, "source": "document",
             "sequence": m.sequence if m else 0, "aliases": aliases,

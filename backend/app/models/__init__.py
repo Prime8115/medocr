@@ -21,6 +21,7 @@ from app.models.hierarchy import ClientSoftware, Company, Customer, SoftwareProd
 from app.models.partner_portal import DocumentFieldMapping, PartnerBusinessType, PartnerDocument, PasswordReset
 from app.models.partner_api import ApiAuthLog, PartnerApiClient, PartnerApiClientIp
 from app.models.partner_scan import PartnerScan, ScanAttempt, ScanChange, ScanFile, ScanRecheck, ScanWebhook
+from app.models.field_training import FieldTraining, FieldTrainingSample
 from app.models.field_config import ClientFieldOverride, FieldDefinition, FieldSettingChange, SoftwareFieldSetting
 
 __all__ = [
@@ -31,4 +32,5 @@ __all__ = [
     "PartnerBusinessType", "PartnerDocument", "DocumentFieldMapping", "PasswordReset",
     "PartnerApiClient", "PartnerApiClientIp", "ApiAuthLog",
     "PartnerScan", "ScanFile", "ScanAttempt", "ScanRecheck", "ScanChange", "ScanWebhook",
+    "FieldTraining", "FieldTrainingSample",
 ]

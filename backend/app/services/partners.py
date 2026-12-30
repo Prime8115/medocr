@@ -158,5 +158,5 @@ def summary(partner: Partner) -> dict:
     connection = partner.connection or {}
     return {"id": partner.id, "number": partner.number, "code": partner.code, "name": partner.name, "is_active": bool(partner.is_active),
             "contact_person": partner.contact_person, "email": partner.email, "mobile": partner.mobile,
-            "receiver_url": connection.get("url"), "profile": connection.get("profile"),
+            "review_enabled": bool(partner.review_enabled), "receiver_url": connection.get("url"), "profile": connection.get("profile"),
             "has_secret": bool(partner.secret_ref), "clients": len(partner.organizations)}

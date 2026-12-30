@@ -127,6 +127,11 @@ export default function PlatformPartners() {
                     onClick={() => run(() => changePartner(p.id, { is_active: !p.is_active }), `${p.name} ${p.is_active ? 'switched off' : 'switched on'}.`)}>
                     {p.is_active ? 'Active - switch off' : 'Off - switch on'}
                   </button>
+                  <label style={{ display: 'flex', gap: 6, fontSize: 13, marginTop: 8 }}>
+                    <input type="checkbox" checked={Boolean(p.review_enabled)} onChange={(e) => run(() => changePartner(p.id, { review_enabled: e.target.checked }),
+                      e.target.checked ? `Rechecks in doubt from ${p.name} now wait for someone in Partner rechecks.` : `Rechecks from ${p.name} finish by themselves.`)} />
+                    Our people check its rechecks
+                  </label>
                 </td>
               </tr>
             ))}

@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core.partner_auth import ApiError
 from app.models.document import Document
+from app.models.partner import Partner
 from app.models.partner_portal import PartnerDocument
 from app.models.partner_scan import (
     CONFIRMED, FAILED, PROCESSING, RECHECK_IN_PROGRESS, RECHECKED, PartnerScan, ScanAttempt, ScanRecheck,
@@ -202,6 +203,13 @@ def _finish(db: Session, recheck_id: int, scan_id: int, answers: dict, unanswere
     if result is not None and unanswered:
         result["validations"].append({"code": "NOT_RECHECKED", "message":
                                       "Some fields could not be checked again just now. Their values are as before."})
+    partner = db.get(Partner, scan.partner_id)
+    if partner.review_enabled and (result is None or result["validations"]
+                                   or not scan_result.found_anything(result)):
+        # Still in doubt: someone at MediScan looks at it, and it waits for them.
+        recheck.status = OPEN
+        db.commit()
+        return
     settle(db, scan, recheck, doc, result, scan_result.AUTO_RECHECK, "AUTO")
 
 

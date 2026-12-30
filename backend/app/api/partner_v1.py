@@ -15,7 +15,7 @@ from app.models.hierarchy import SoftwareProduct
 from app.models.partner import Partner
 from app.models.partner_api import PartnerApiClient
 from app.models.partner_portal import PartnerBusinessType, PartnerDocument
-from app.services import api_clients, partner_fields, partner_setup
+from app.services import api_clients, field_training, partner_fields, partner_setup
 from app.services.logins import aware, now
 
 router = APIRouter(route_class=PartnerRoute)
@@ -121,7 +121,13 @@ def document_fields(document_code: str, business_type_code: Optional[str] = Quer
     check_business_type(caller, business_type_code)
     row = find_document(db, caller, document_code)
     config = partner_setup.config_of(db, row.id)
-    db.commit()
+    trainings = field_training.of_document(db, row.id)
+
+    def training(code: str, s: dict) -> dict:
+        t = trainings.get(code)
+        return {"trainingStatus": "ACTIVE" if s["is_builtin"] else field_training.status_of(t),
+                "accuracy": t.accuracy if t and not s["is_builtin"] else None}
+
     return {"documentCode": row.code, "documentName": row.name, "businessTypeCode": caller.business_type.code,
             "confidenceThreshold": row.confidence_threshold, "fields": [
                 {"fieldId": s["number"], "fieldName": partner_fields.api_name(code, s["api_name"]),
@@ -129,7 +135,7 @@ def document_fields(document_code: str, business_type_code: Optional[str] = Quer
                  "fieldType": "Header" if s["field_type"] == "header" else "Details",
                  "dataType": partner_fields.api_type(code, s["data_type"]),
                  "format": "MM/YY" if code == "expiry" else None, "mandatory": s["requirement"] == "mandatory",
-                 "sequenceNo": s["sequence"], "trainingStatus": "ACTIVE"}
+                 "sequenceNo": s["sequence"], **training(code, s)}
                 for code, s in config.items() if s["enabled"]]}
 
 

@@ -1,5 +1,5 @@
 import { BrowserRouter as Router, Routes, Route, NavLink, Navigate } from 'react-router-dom';
-import { Settings as SettingsIcon, FileText, LogOut, Boxes, Truck, Flag, Building2, Users, BarChart3, Activity, Handshake, ListChecks, FileStack, UserCog, KeyRound } from 'lucide-react';
+import { Settings as SettingsIcon, FileText, LogOut, Boxes, Truck, Flag, Building2, Users, BarChart3, Activity, Handshake, ListChecks, FileStack, UserCog, KeyRound, ClipboardCheck } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import './index.css';
@@ -20,6 +20,7 @@ import FieldSettings from './components/FieldSettings';
 import PartnerSetup from './components/PartnerSetup';
 import FieldMapping from './components/FieldMapping';
 import PartnerUsers from './components/PartnerUsers';
+import ReviewRechecks from './components/ReviewRechecks';
 import ApiCredentials from './components/ApiCredentials';
 import ChangePassword from './components/ChangePassword';
 import { ClientAnalytics, OrgAnalytics, PlatformAnalytics } from './components/Analytics';
@@ -70,6 +71,7 @@ function Shell() {
           <Item to="/admin/analytics" icon={Activity}>Platform analytics</Item>
           <Item to="/admin/orgs" icon={Building2}>Organizations</Item>
           <Item to="/admin/partners" icon={Handshake}>ERP partners</Item>
+          <Item to="/admin/rechecks" icon={ClipboardCheck}>Partner rechecks</Item>
           <Item to="/admin/reports" icon={Flag}>Customer reports</Item>
         </>}
 
@@ -105,6 +107,7 @@ function Shell() {
           <Route path="/partner/software/:softwareId/fields" element={partnerAdmin ? <FieldSettings /> : <Navigate to={home} replace />} />
           <Route path="/partner/clients/:orgId/software/:softwareId/fields" element={partnerAdmin ? <FieldSettings /> : <Navigate to={home} replace />} />
           <Route path="/admin/partners" element={user?.is_platform_admin ? <PlatformPartners /> : <Navigate to={home} replace />} />
+          <Route path="/admin/rechecks" element={user?.is_platform_admin ? <ReviewRechecks /> : <Navigate to={home} replace />} />
           <Route path="/admin/reports" element={user?.is_platform_admin ? <ProblemReports /> : <Navigate to={home} replace />} />
           <Route path="*" element={<Navigate to={home} replace />} />
         </Routes>

@@ -13,6 +13,8 @@ export interface PartnerSummary {
   receiver_url: string | null;
   profile: string | null;
   has_secret: boolean;
+  /** MediScan's people check what its automatic rechecks leave in doubt. */
+  review_enabled?: boolean;
   clients: number;
   contact_person?: string | null;
   email?: string | null;
@@ -151,7 +153,7 @@ export async function createPartner(body: NewPartner): Promise<PlatformPartner> 
   return (await api.post('/v1/platform/partners', body)).data as PlatformPartner;
 }
 
-export async function changePartner(id: string, body: { name?: string; code?: string | null; is_active?: boolean; contact_person?: string | null; email?: string | null; mobile?: string | null }): Promise<PlatformPartner> {
+export async function changePartner(id: string, body: { name?: string; code?: string | null; is_active?: boolean; review_enabled?: boolean; contact_person?: string | null; email?: string | null; mobile?: string | null }): Promise<PlatformPartner> {
   return (await api.patch(`/v1/platform/partners/${id}`, body)).data as PlatformPartner;
 }
 
