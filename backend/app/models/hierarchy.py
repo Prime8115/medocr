@@ -7,7 +7,7 @@
 A client that registered directly has no partner and the same tree below it.
 A location is a workspace (models/shop.py): where bills are scanned.
 """
-from sqlalchemy import Boolean, Column, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, Text, UniqueConstraint
 
 from app.database import Base
 from app.models.base import TimestampMixin, gen_uuid
@@ -20,7 +20,10 @@ class SoftwareProduct(Base, TimestampMixin):
     __table_args__ = (UniqueConstraint("partner_id", "code", name="uq_software_partner_code"),)
 
     id = Column(String(32), primary_key=True, default=gen_uuid)
+    number = Column(Integer, nullable=True, unique=True)
     partner_id = Column(String(32), ForeignKey("partners.id"), nullable=False, index=True)
+    # What this software scans (models/partner_portal.py).
+    business_type_id = Column(Integer, ForeignKey("partner_business_types.id"), nullable=True, index=True)
     code = Column(String(64), nullable=False)
     name = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)

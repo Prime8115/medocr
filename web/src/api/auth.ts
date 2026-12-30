@@ -14,6 +14,12 @@ export interface User {
   /** Set when the user administers an ERP partner (docs/PARTNER_TIER.md). */
   partner_id?: string | null;
   partner_name?: string | null;
+  /** Within the partner: an admin changes its setup, a user only looks. */
+  partner_role?: 'admin' | 'user' | null;
+  /** A login for the partner's portal only, with no bills of its own. */
+  partner_only?: boolean;
+  must_change_password?: boolean;
+  name?: string | null;
 }
 
 /** Select another workspace in this browser session. */
@@ -49,6 +55,14 @@ export async function changePassword(currentPassword: string, newPassword: strin
     current_password: currentPassword,
     new_password: newPassword,
   });
+}
+
+export async function forgotPassword(login: string): Promise<void> {
+  await api.post('/v1/auth/forgot-password', { login });
+}
+
+export async function resetPassword(login: string, code: string, newPassword: string): Promise<void> {
+  await api.post('/v1/auth/reset-password', { login, code, new_password: newPassword });
 }
 
 /** The shop and the GSTINs it is known by (GET /v1/auth/shop). */

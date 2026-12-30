@@ -67,7 +67,11 @@ def plans(_: User = Depends(require_platform_admin)):
 @router.get("")
 def list_orgs(db: Session = Depends(get_db), _: User = Depends(require_platform_admin)):
     out = []
+    # The empty organisations that partners' portal logins belong to are no customers.
+    portals = {org_id for (org_id,) in db.query(Shop.org_id).join(Partner, Partner.portal_shop_id == Shop.id)}
     for org in db.query(Organization).order_by(Organization.created_at.desc()).all():
+        if org.id in portals:
+            continue
         row = _row(db, org)
         admin = db.query(User).filter(User.org_id == org.id, User.role == ADMIN).order_by(User.created_at).first()
         row["admin_email"] = admin.email if admin else None

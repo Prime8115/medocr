@@ -4,6 +4,9 @@ import type { OrgSummary, Plan } from './org';
 /** An ERP partner as its admin sees it (GET /v1/partner, docs/PARTNER_TIER.md). */
 export interface PartnerSummary {
   id: string;
+  /** The number and short code its programs know it by. */
+  number?: number | null;
+  code?: string | null;
   name: string;
   is_active: boolean;
   /** The partner's ERP receiver; may carry {erp_ref} and {workspace_id}. */
@@ -43,6 +46,9 @@ export interface SoftwareProduct {
   description: string | null;
   is_active: boolean;
   clients?: number;
+  number?: number | null;
+  /** What this software scans (docs/PARTNER_API.md). */
+  business_type_id?: number | null;
 }
 
 /** One client organisation: its licence and workspaces - never its bills. */
@@ -97,11 +103,11 @@ export async function listSoftware(): Promise<SoftwareProduct[]> {
   return (await api.get('/v1/partner/software')).data as SoftwareProduct[];
 }
 
-export async function addSoftware(body: { code: string; name: string; description?: string | null }): Promise<SoftwareProduct> {
+export async function addSoftware(body: { code: string; name: string; description?: string | null; business_type_id?: number | null }): Promise<SoftwareProduct> {
   return (await api.post('/v1/partner/software', body)).data as SoftwareProduct;
 }
 
-export async function changeSoftware(id: string, body: { name?: string; description?: string | null; is_active?: boolean }): Promise<SoftwareProduct> {
+export async function changeSoftware(id: string, body: { name?: string; description?: string | null; is_active?: boolean; business_type_id?: number | null }): Promise<SoftwareProduct> {
   return (await api.patch(`/v1/partner/software/${id}`, body)).data as SoftwareProduct;
 }
 
@@ -133,6 +139,7 @@ export async function listPartners(): Promise<PlatformPartner[]> {
 
 export interface NewPartner {
   name: string;
+  code?: string | null;
   contact_person?: string | null;
   email?: string | null;
   mobile?: string | null;
@@ -144,7 +151,7 @@ export async function createPartner(body: NewPartner): Promise<PlatformPartner> 
   return (await api.post('/v1/platform/partners', body)).data as PlatformPartner;
 }
 
-export async function changePartner(id: string, body: { name?: string; is_active?: boolean; contact_person?: string | null; email?: string | null; mobile?: string | null }): Promise<PlatformPartner> {
+export async function changePartner(id: string, body: { name?: string; code?: string | null; is_active?: boolean; contact_person?: string | null; email?: string | null; mobile?: string | null }): Promise<PlatformPartner> {
   return (await api.patch(`/v1/platform/partners/${id}`, body)).data as PlatformPartner;
 }
 

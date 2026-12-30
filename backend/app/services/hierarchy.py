@@ -155,7 +155,8 @@ def change_customer(customer: Customer, values: dict) -> dict:
 
 def software_view(product: SoftwareProduct, clients: Optional[int] = None) -> dict:
     out = {"id": product.id, "code": product.code, "name": product.name, "description": product.description,
-           "is_active": bool(product.is_active)}
+           "is_active": bool(product.is_active), "number": product.number,
+           "business_type_id": product.business_type_id}
     if clients is not None:
         out["clients"] = clients
     return out

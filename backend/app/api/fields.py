@@ -19,7 +19,7 @@ from app.models.field_config import FieldDefinition
 from app.models.hierarchy import ClientSoftware, SoftwareProduct
 from app.models.organization import Organization
 from app.models.user import User
-from app.services import field_config
+from app.services import field_config, partner_setup
 
 platform_router = APIRouter()
 partner_router = APIRouter()
@@ -36,6 +36,13 @@ class FieldIn(BaseModel):
     sample_values: Optional[List[str]] = Field(None, examples=[["PO-2026-1052"]])
     default_requirement: Optional[str] = Field(None, pattern="^(mandatory|optional)$")
     is_active: Optional[bool] = None
+    api_name: Optional[str] = Field(None, max_length=64, examples=["DrugLicenceNo"])
+    validation_rule: Optional[str] = Field(None, max_length=200, examples=["^[A-Z]{2}-\\d{4,8}$"])
+
+
+class NewPartnerField(FieldIn):
+    # Documents (their numbers) that return the new field from the start, optional.
+    map_to: List[int] = []
 
 
 class SettingIn(BaseModel):
@@ -101,13 +108,19 @@ def partner_fields(db: Session = Depends(get_db), ctx=Depends(require_partner_ad
 
 
 @partner_router.post("/fields", status_code=201)
-def partner_add_field(body: FieldIn, db: Session = Depends(get_db), ctx=Depends(require_partner_admin)):
+def partner_add_field(body: NewPartnerField, db: Session = Depends(get_db), ctx=Depends(require_partner_admin)):
     """A field of the partner's own, for its software and clients only."""
     user, partner = ctx
     try:
-        field = field_config.create_field(db, _values(body), partner.id, user.id)
+        field = field_config.create_field(db, body.model_dump(exclude_unset=True, exclude={"map_to"}), partner.id,
+                                          user.id)
+        for document_id in dict.fromkeys(body.map_to):
+            partner_setup.map_field(db, partner.id, partner_setup.document(db, partner.id, document_id), field.code)
     except field_config.FieldConfigError as exc:
         _refuse(exc)
+    except partner_setup.SetupError as exc:
+        db.rollback()
+        raise HTTPException(status_code=exc.status, detail=str(exc))
     db.commit()
     return field_config.field_view(field)
 

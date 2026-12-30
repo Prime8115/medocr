@@ -4,7 +4,7 @@ import { Handshake, Plus, X } from 'lucide-react';
 import { reason } from '../api/org';
 import { changePartner, createPartner, grantPartnerAdmin, listPartners, revokePartnerAdmin, type NewPartner, type PlatformPartner } from '../api/partner';
 
-const BLANK = { name: '', contact_person: '', email: '', mobile: '', admin_email: '', admin_password: '' };
+const BLANK = { name: '', code: '', contact_person: '', email: '', mobile: '', admin_email: '', admin_password: '' };
 
 /**
  * MediScan's platform admin: ERP partners and who administers each
@@ -59,6 +59,8 @@ export default function PlatformPartners() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
           <label>Partner name<input className="field-input" required placeholder="Soham ERP Solutions"
             value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+          <label>Short code (for its API keys)<input className="field-input" placeholder="SOHAM" maxLength={20}
+            value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></label>
           <label>Contact person<input className="field-input" value={form.contact_person}
             onChange={(e) => setForm({ ...form, contact_person: e.target.value })} /></label>
           <label>Email<input className="field-input" type="email" value={form.email}
@@ -87,7 +89,7 @@ export default function PlatformPartners() {
             {partners.map((p) => (
               <tr key={p.id} style={{ borderTop: '1px solid var(--border-glass)', verticalAlign: 'top' }}>
                 <td style={{ padding: '10px 20px' }}>
-                  {p.name}
+                  {p.name}{p.code && <code style={{ marginLeft: 6, fontSize: 12 }}>{p.code}</code>}
                   {(p.contact_person || p.email || p.mobile) && (
                     <div className="text-muted" style={{ fontSize: 12 }}>
                       {[p.contact_person, p.email, p.mobile].filter(Boolean).join(' · ')}

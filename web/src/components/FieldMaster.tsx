@@ -9,22 +9,25 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { ListChecks, Plus } from 'lucide-react';
 
 import { reason } from '../api/org';
+import { listPartnerDocuments, type PartnerDocument } from '../api/partnerSetup';
 import { addField, changeField, listFields, type FieldDef, type FieldInput, type FieldScope } from '../api/fields';
 
-const BLANK = { code: '', name: '', field_type: 'header', data_type: 'string', description: '', aliases: '', default_requirement: 'optional' };
+const BLANK = { code: '', name: '', field_type: 'header', data_type: 'string', description: '', aliases: '', default_requirement: 'optional', api_name: '', validation_rule: '' };
 const splitList = (text: string) => text.split(',').map((s) => s.trim()).filter(Boolean);
 
 function FieldEditor({ field, editable, onSave }: { field: FieldDef; editable: boolean; onSave: (body: FieldInput) => Promise<boolean> }) {
   const [form, setForm] = useState({
     name: field.name, description: field.description ?? '', aliases: field.aliases.join(', '),
     sample_values: field.sample_values.join(', '), default_requirement: field.default_requirement,
+    api_name: field.is_builtin ? '' : field.api_name ?? '', validation_rule: field.validation_rule ?? '',
   });
   return (
     <form style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, padding: '8px 0 14px' }}
       onSubmit={async (e) => {
         e.preventDefault();
         await onSave({ name: form.name.trim(), description: form.description.trim() || null, aliases: splitList(form.aliases),
-          sample_values: splitList(form.sample_values), default_requirement: form.default_requirement });
+          sample_values: splitList(form.sample_values), default_requirement: form.default_requirement,
+          ...(field.is_builtin ? {} : { api_name: form.api_name.trim() || null, validation_rule: form.validation_rule.trim() || null }) });
       }}>
       <label>Display name<input className="field-input" disabled={!editable} value={form.name}
         onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
@@ -38,6 +41,12 @@ function FieldEditor({ field, editable, onSave }: { field: FieldDef; editable: b
         onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
       <label style={{ gridColumn: '1 / -1' }}>Sample values, separated by commas<input className="field-input" disabled={!editable}
         value={form.sample_values} placeholder="PO-2026-1052" onChange={(e) => setForm({ ...form, sample_values: e.target.value })} /></label>
+      {!field.is_builtin && <>
+        <label>Name in the API<input className="field-input" disabled={!editable} value={form.api_name}
+          onChange={(e) => setForm({ ...form, api_name: e.target.value })} /></label>
+        <label>Format rule (a regular expression)<input className="field-input" disabled={!editable} value={form.validation_rule}
+          placeholder="^[A-Z]{2}-[A-Z]{3}-\d{4,8}$" onChange={(e) => setForm({ ...form, validation_rule: e.target.value })} /></label>
+      </>}
       {editable && <div><button className="btn-primary" type="submit">Save {field.name}</button></div>}
     </form>
   );
@@ -51,6 +60,9 @@ export default function FieldMaster({ scope }: { scope: FieldScope }) {
   const [open, setOpen] = useState<string | null>(null);
   const [kind, setKind] = useState<'header' | 'detail'>('header');
   const [query, setQuery] = useState('');
+  const [documents, setDocuments] = useState<PartnerDocument[]>([]);
+  const [mapTo, setMapTo] = useState<number[]>([]);
+  useEffect(() => { if (scope === 'partner') listPartnerDocuments().then(setDocuments).catch(() => setDocuments([])); }, [scope]);
 
   const load = useCallback(async () => setFields(await listFields(scope)), [scope]);
   useEffect(() => { load().catch((e) => setMessage({ text: reason(e, 'Could not load the fields.'), ok: false })); }, [load]);
@@ -95,9 +107,13 @@ export default function FieldMaster({ scope }: { scope: FieldScope }) {
                 code: form.code.trim(), name: form.name.trim(), field_type: form.field_type as FieldDef['field_type'],
                 data_type: form.data_type as FieldDef['data_type'], description: form.description.trim() || null,
                 aliases: splitList(form.aliases), default_requirement: form.default_requirement as FieldDef['default_requirement'],
+                ...(form.api_name.trim() ? { api_name: form.api_name.trim() } : {}),
+                ...(form.validation_rule.trim() ? { validation_rule: form.validation_rule.trim() } : {}),
+                ...(mapTo.length ? { map_to: mapTo } : {}),
               };
               if (await run(() => addField(scope, body), `${body.name} added. Enable it for a software to start using it.`)) {
                 setForm(BLANK);
+                setMapTo([]);
                 setAdding(false);
                 setKind(body.field_type ?? 'header');
               }
@@ -118,8 +134,23 @@ export default function FieldMaster({ scope }: { scope: FieldScope }) {
             </select></label>
             <label style={{ gridColumn: '1 / -1' }}>Aliases - how bills print it, separated by commas<input className="field-input"
               placeholder="PO No., P.O. Number, Order Ref." value={form.aliases} onChange={(e) => setForm({ ...form, aliases: e.target.value })} /></label>
-            <label style={{ gridColumn: '1 / -1' }}>Description<input className="field-input" placeholder="Purchase order reference"
+            <label style={{ gridColumn: '1 / -1' }}>Description or hint<input className="field-input" placeholder={'Printed under the supplier address, label "D.L. No."'}
               value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
+            <label>Name in the API (optional)<input className="field-input" placeholder="DrugLicenceNo" value={form.api_name}
+              onChange={(e) => setForm({ ...form, api_name: e.target.value })} /></label>
+            <label>Format rule (optional)<input className="field-input" placeholder="^[A-Z]{2}-[A-Z]{3}-\d{4,8}$" value={form.validation_rule}
+              onChange={(e) => setForm({ ...form, validation_rule: e.target.value })} /></label>
+            {documents.length > 0 && (
+              <fieldset style={{ gridColumn: '1 / -1', border: 'none', padding: 0, margin: 0 }}>
+                <legend>Also map to</legend>
+                <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+                  {documents.filter((d) => d.is_active).map((d) => (
+                    <label key={d.id}><input type="checkbox" checked={mapTo.includes(d.id)}
+                      onChange={(e) => setMapTo(e.target.checked ? [...mapTo, d.id] : mapTo.filter((x) => x !== d.id))} /> {d.business_type_code} · {d.name}</label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
             <div><button className="btn-primary" type="submit">Save field</button></div>
           </form>
         )}

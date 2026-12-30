@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import FieldMaster from './FieldMaster';
 import * as fieldsApi from '../api/fields';
 
+vi.mock('../api/partnerSetup', () => ({ listBusinessTypes: () => Promise.resolve([]), listPartnerDocuments: () => Promise.resolve([]) }));
 vi.mock('../api/fields', async (importOriginal) => {
   const real = await importOriginal<typeof import('../api/fields')>();
   return { ...real, listFields: vi.fn(), addField: vi.fn(), changeField: vi.fn() };

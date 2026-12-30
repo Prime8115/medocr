@@ -28,6 +28,11 @@ class UserOut(BaseModel):
     # The ERP partner whose client list this user administers, if any.
     partner_id: Optional[str] = None
     partner_name: Optional[str] = None
+    partner_role: Optional[str] = None
+    # A login for the partner's portal only: it has no bills of its own.
+    partner_only: bool = False
+    must_change_password: bool = False
+    name: Optional[str] = None
 
     model_config = {"from_attributes": True}
 
@@ -35,3 +40,12 @@ class UserOut(BaseModel):
 class PasswordChange(BaseModel):
     current_password: str
     new_password: str = Field(min_length=8)
+
+
+class ForgotPassword(BaseModel):
+    login: str = Field(min_length=3, max_length=255, description="Email or mobile number")
+
+
+class ResetPassword(ForgotPassword):
+    code: str = Field(min_length=4, max_length=12)
+    new_password: str = Field(min_length=8, max_length=72)

@@ -11,7 +11,7 @@ import copy
 import re
 from typing import Dict, Iterable, List, Optional
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.models.field_config import (
@@ -19,7 +19,7 @@ from app.models.field_config import (
     SoftwareFieldSetting,
 )
 from app.models.hierarchy import ClientSoftware, SoftwareProduct
-from app.services import invoice_fields
+from app.services import invoice_fields, partner_fields
 
 REQUIREMENTS = (MANDATORY, OPTIONAL)
 
@@ -45,13 +45,19 @@ def _builtin_aliases(code: str, path: str) -> List[str]:
 
 def ensure_builtins(db: Session) -> None:
     """Every field the reader stores has its Field Master row."""
-    have = {code for (code,) in db.query(FieldDefinition.code)
-            .filter(FieldDefinition.is_builtin.is_(True), FieldDefinition.partner_id.is_(None))}
+    rows = (db.query(FieldDefinition.code, FieldDefinition.number)
+            .filter(FieldDefinition.is_builtin.is_(True), FieldDefinition.partner_id.is_(None)).all())
+    have = {code for code, _ in rows}
+    for code, number in rows:
+        if number is None and code in partner_fields.NUMBERS:
+            db.query(FieldDefinition).filter(FieldDefinition.code == code, FieldDefinition.is_builtin.is_(True),
+                                             FieldDefinition.partner_id.is_(None)).update(
+                {"number": partner_fields.NUMBERS[code]}, synchronize_session=False)
     added = False
     for f in invoice_fields.builtin_fields():
         if f["code"] in have:
             continue
-        db.add(FieldDefinition(code=f["code"], name=f["name"], field_type=f["type"], data_type=f["data_type"],
+        db.add(FieldDefinition(number=partner_fields.NUMBERS.get(f["code"]), code=f["code"], name=f["name"], field_type=f["type"], data_type=f["data_type"],
                                aliases=_builtin_aliases(f["code"], f["path"]), sample_values=[],
                                default_requirement=OPTIONAL, enabled_by_default=True, is_builtin=True,
                                is_active=True, partner_id=None))
@@ -77,7 +83,8 @@ def field_view(f: FieldDefinition) -> dict:
             "description": f.description, "aliases": list(f.aliases or []),
             "sample_values": list(f.sample_values or []), "default_requirement": f.default_requirement,
             "enabled_by_default": bool(f.enabled_by_default), "is_builtin": bool(f.is_builtin),
-            "is_active": bool(f.is_active), "partner_id": f.partner_id}
+            "is_active": bool(f.is_active), "partner_id": f.partner_id, "number": f.number,
+            "api_name": partner_fields.api_name(f.code, f.api_name), "validation_rule": f.validation_rule}
 
 
 def _clean_list(values: Optional[Iterable]) -> List[str]:
@@ -113,7 +120,8 @@ def create_field(db: Session, values: dict, partner_id: Optional[str], actor_id:
         or_(FieldDefinition.partner_id.is_(None), FieldDefinition.partner_id == partner_id)).first()
     if clash:
         raise FieldConfigError(f"There is already a field with code {code}.")
-    field = FieldDefinition(code=code, partner_id=partner_id, is_builtin=False, enabled_by_default=False,
+    last = db.query(func.max(FieldDefinition.number)).scalar() or 0
+    field = FieldDefinition(number=max(last + 1, partner_fields.FIRST_CUSTOM_NUMBER), code=code, partner_id=partner_id, is_builtin=False, enabled_by_default=False,
                             name="", field_type=HEADER, data_type="string", default_requirement=OPTIONAL,
                             aliases=[], sample_values=[], is_active=True)
     _apply_field_values(field, values, creating=True)
@@ -149,6 +157,20 @@ def _apply_field_values(field: FieldDefinition, values: dict, creating: bool = F
         field.data_type = kind
     if "description" in values:
         field.description = " ".join(str(values.get("description") or "").split()) or None
+    if "api_name" in values:
+        name = str(values.get("api_name") or "").strip()
+        if name and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", name):
+            raise FieldConfigError("The API name is letters, digits and '_', e.g. DrugLicenceNo.")
+        if field.is_builtin and name:
+            raise FieldConfigError("A built-in field keeps its API name.")
+        field.api_name = name or None
+    if "validation_rule" in values:
+        if field.is_builtin and values.get("validation_rule"):
+            raise FieldConfigError("A built-in field has its own checks.")
+        try:
+            field.validation_rule = partner_fields.check_rule(values.get("validation_rule"))
+        except ValueError as exc:
+            raise FieldConfigError(str(exc))
     if "aliases" in values:
         field.aliases = _clean_list(values.get("aliases"))
     if "sample_values" in values:
@@ -336,6 +358,11 @@ def software_for_upload(db: Session, org_id: Optional[str], code: Optional[str])
 
 def for_document(db: Session, document) -> Optional[Dict[str, dict]]:
     """The effective settings for a bill, or None when it is for no software."""
+    if getattr(document, "partner_document_id", None):
+        # Scanned for a partner's document type: its field mapping decides.
+        from app.services import partner_setup
+
+        return partner_setup.config_of(db, document.partner_document_id)
     if not getattr(document, "software_id", None):
         return None
     software = db.get(SoftwareProduct, document.software_id)
@@ -362,6 +389,8 @@ def _header_leaf(fields: dict, code: str, builtin: bool):
 
 
 def _detail_leaf(item: dict, code: str, builtin: bool):
+    if builtin and code == partner_fields.GST_AMOUNT:
+        return invoice_fields.gst_amount_of(item)
     if builtin and code in invoice_fields.DETAIL_CODES:
         return item.get(code)
     custom = item.get("custom") if isinstance(item.get("custom"), dict) else {}

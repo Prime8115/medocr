@@ -9,6 +9,7 @@ settings: "invoice_no", "supplier_gstin", "batch_no". A header code maps to
 from __future__ import annotations
 
 import copy
+from decimal import Decimal, InvalidOperation
 from typing import Dict, List, Optional, Tuple
 
 HEADER = "header"
@@ -102,6 +103,27 @@ def _leaf(node) -> dict:
 def _get(fields: dict, path: str) -> dict:
     section, _, key = path.partition(".")
     return _leaf((fields.get(section) or {}).get(key))
+
+
+def gst_amount_of(item: dict) -> dict:
+    """The line's whole GST - its CGST, SGST, UTGST and IGST together - which
+    bills print in parts. As sure as its least sure part."""
+    parts = [_leaf((item or {}).get(f"{tax}_amount")) for tax in ("cgst", "sgst", "utgst", "igst")]
+    total, sure, seen = Decimal(0), [], False
+    for part in parts:
+        text = str(part["value"] if part["value"] is not None else "").replace(",", "").strip()
+        if not text:
+            continue
+        try:
+            total += Decimal(text)
+        except InvalidOperation:
+            return {"value": None, "confidence": None}
+        seen = True
+        if part["confidence"] is not None:
+            sure.append(part["confidence"])
+    if not seen:
+        return {"value": None, "confidence": None}
+    return {"value": f"{total:.2f}", "confidence": min(sure) if sure else None}
 
 
 def header_of(fields: dict, custom: Optional[dict] = None) -> Dict[str, dict]:

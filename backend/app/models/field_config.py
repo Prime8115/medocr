@@ -7,7 +7,7 @@ each field, whether it is enabled and mandatory; a client may override any
 field for one software. The effective setting is the client's override, else
 the software's, else the Field Master's default.
 """
-from sqlalchemy import JSON, Boolean, Column, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Column, ForeignKey, Integer, String, Text, UniqueConstraint
 
 from app.database import Base
 from app.models.base import TimestampMixin, gen_uuid
@@ -25,6 +25,9 @@ class FieldDefinition(Base, TimestampMixin):
     id = Column(String(32), primary_key=True, default=gen_uuid)
     # None: everyone's (MediScan's); otherwise a partner's own field.
     partner_id = Column(String(32), ForeignKey("partners.id"), nullable=True, index=True)
+    # Its number and name in the partner API: 9, "ExpDate" (services/partner_fields.py).
+    number = Column(Integer, nullable=True, unique=True)
+    api_name = Column(String(64), nullable=True)
     code = Column(String(64), nullable=False, index=True)
     name = Column(String(255), nullable=False)
     field_type = Column(String(16), nullable=False)          # header | detail
@@ -32,6 +35,8 @@ class FieldDefinition(Base, TimestampMixin):
     description = Column(Text, nullable=True)
     aliases = Column(JSON, default=list)                      # how bills print it: "PO No.", "Order Ref."
     sample_values = Column(JSON, default=list)
+    # A regular expression the whole value must match, for a custom field.
+    validation_rule = Column(String(200), nullable=True)
     default_requirement = Column(String(16), nullable=False, default=OPTIONAL)
     # Built-in fields are on unless a software turns them off; a new custom
     # field is off until a software turns it on.

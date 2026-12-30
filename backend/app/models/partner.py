@@ -6,7 +6,7 @@ one step, and see their clients' usage. They never open a client's bills, and
 plans and validity stay with MediScan's platform admin.
 See docs/PARTNER_TIER.md.
 """
-from sqlalchemy import Boolean, Column, JSON, String
+from sqlalchemy import Boolean, Column, ForeignKey, Integer, JSON, String
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -17,6 +17,9 @@ class Partner(Base, TimestampMixin):
     __tablename__ = "partners"
 
     id = Column(String(32), primary_key=True, default=gen_uuid)
+    # The number and short code the partner's programs know it by.
+    number = Column(Integer, nullable=True, unique=True)
+    code = Column(String(20), nullable=True, unique=True)
     name = Column(String(255), nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
     # Who to talk to at the partner (the registration screen).
@@ -29,5 +32,9 @@ class Partner(Base, TimestampMixin):
     # The webhook signing secret every client connection uses, so the
     # partner verifies all its clients with one key.
     secret_ref = Column(String(255), nullable=True)
+    # The workspace the partner's own portal logins belong to. It holds no
+    # bills, and those logins use no licence seat.
+    portal_shop_id = Column(String(32), ForeignKey("shops.id", use_alter=True, name="fk_partners_portal_shop"),
+                            nullable=True)
 
     organizations = relationship("Organization", back_populates="partner")

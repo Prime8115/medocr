@@ -1,4 +1,5 @@
 """Shared test fixtures: in-memory DB + authenticated TestClient."""
+import bcrypt
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -9,6 +10,11 @@ import app.api.documents as documents_module
 from app.config import settings
 from app.database import Base, get_db
 from app.main import app
+
+
+# Password hashing is slow on purpose; tests sign in thousands of times.
+_real_gensalt = bcrypt.gensalt
+bcrypt.gensalt = lambda rounds=4, prefix=b"2b": _real_gensalt(rounds, prefix)
 
 
 @pytest.fixture(autouse=True)
@@ -113,3 +119,16 @@ def sample_pdf(*pages: str) -> bytes:
         c.showPage()
     c.save()
     return buf.getvalue()
+
+
+def settle_password(client, email: str, temporary: str, password: str = "own-password-1") -> dict:
+    """First sign-in with a temporary password: set one's own. Returns headers."""
+    def login(secret):
+        r = client.post("/v1/auth/login", data={"username": email, "password": secret})
+        assert r.status_code == 200, r.text
+        return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+    r = client.post("/v1/auth/change-password", headers=login(temporary),
+                    json={"current_password": temporary, "new_password": password})
+    assert r.status_code == 200, r.text
+    return login(password)
