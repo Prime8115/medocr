@@ -192,6 +192,16 @@ def _keyword_columns(header_row, forbidden: Optional[dict] = None) -> dict:
                 taken.discard(qty_at)
             mapping["quantity"] = sale
             taken.add(sale)
+    # "Qty | Sch." - the goods given free on the scheme. Only right beside the
+    # quantity: elsewhere it may be the scheme's discount (_build_item looks at
+    # the figure too).
+    qty_at = mapping.get("quantity")
+    if qty_at is not None and "free_quantity" not in mapping:
+        beside = next((i for i in (qty_at + 1, qty_at - 1) if 0 <= i < len(norms) and i not in taken
+                       and norms[i] in _SCHEME_HEADS), None)
+        if beside is not None:
+            mapping["free_quantity"] = beside
+            taken.add(beside)
     # One column for both, quantity first: "Qty Sale+Free" over "500+100" (East
     # India), "Qty/ FreeQty" (Linux). Claimed by "free", the billed quantity was
     # read as free goods and the quantity left blank. It is the quantity
@@ -298,6 +308,18 @@ def _header_text(header_row, idx: Optional[int]) -> str:
 # A bare "GST" (IPCA prints "GST | IGST | CGST | SGST" over "12 | 0.00 | 146.32 |
 # 146.32") is the whole rate too - taken as CGST, it was paired up to 18%.
 _BARE_TAX_RATE = ("tax%", "taxrate", "tax%rate", "gst", "gstrate")
+# A line's GST in rupees, all heads together.
+_WHOLE_TAX = ("gstamt", "gstamount", "gstvalue", "gstrs", "gst(rs)", "taxamt", "taxamount", "totalgst", "totaltax")
+_SCHEME_HEADS = ("sch", "schm", "scheme")
+# "GST%" is the whole rate only where the bill also has a column for each head
+# ("GST% | CGST | SGST" over "5 | 29.31 | 29.31"). On its own it may head the tax
+# of one line in many ways, which the arithmetic below settles.
+_WHOLE_RATE = ("gst%", "gst%age", "%gst", "gst(%)", "gstper", "gstpercent", "gst%rate", "gstrate%")
+
+
+def _is_whole_rate(head: str, header_row) -> bool:
+    return head in _BARE_TAX_RATE or (head in _WHOLE_RATE and any(
+        _norm(c).startswith(h) for c in header_row for h in ("cgst", "sgst", "igst", "utgst")))
 # "6.00/6.00" under it: the CGST and SGST rates of an intra-state line.
 _RATE_PAIR = re.compile(r"^\s*(\d{1,2}(?:\.\d+)?)\s*/\s*(\d{1,2}(?:\.\d+)?)\s*$")
 
@@ -856,7 +878,10 @@ _NAME_TAIL_ONLY = re.compile(
 )
 _BESIDE_SUPPLIER_ADDRESS = re.compile(
     r"(?:^|\s+)(?:Cash\s*/\s*Debit\s+Memo|Cash\s+Memo|Debit\s+Memo|Credit\s+Memo|Bill\s+No\b\.?|"
+    r"(?:GRN|GRN\s+Ref|Order|S\.?O\.?|P\.?O\.?|Challan|Voucher|Document|Doc|Receipt)\.?\s*(?:No\b\.?|Number\b|Date\b)|Dated?\s*:|"
     r":\s*[A-Z]{1,4}-\d{3,})", re.I)
+# The buyer's block, printed under the supplier's.
+_BUYER_BELOW = re.compile(r"(?:bill(?:ed)?\s*to|ship(?:ped)?\s*to|sold\s*to|deliver(?:y|ed)?\s*to|buyer|consignee)\b", re.I)
 _WORDS_ONLY = re.compile(r"[A-Z][A-Z&.']*(?:\s+[A-Z][A-Z&.']*){1,5}")
 
 
@@ -911,8 +936,8 @@ def _supplier_details(lines: List[Tuple[float, str]]) -> tuple:
 
     address_parts = []
     for _, text in lines[index + 1:index + 6]:
-        if _is_item_heading(text):
-            break   # a bill that prints no address goes straight on to its items
+        if _is_item_heading(text) or _BUYER_BELOW.match(text.strip()):
+            break   # a bill that prints no address goes straight on to its items, or its buyer
         if _NOT_ADDRESS.search(text) or _COMPANY.search(text):
             continue
         # The document's own title box printed beside the address (Soham ERP:
@@ -1644,6 +1669,10 @@ def _build_item(row, cols: dict, header_row, gst_cols: List[int],
             item["quantity"] = _f(f"{qty:g}", confidence=0.9)
             if not (item.get("rate") or {}).get("value"):
                 item["rate"] = _f(f"{rate:.2f}", confidence=0.9)
+    free_at = cols.get("free_quantity")
+    if free_at is not None and free_at < len(header_row) and _norm(header_row[free_at]) in _SCHEME_HEADS \
+            and float(_num((item.get("free_quantity") or {}).get("value")) or 0) % 1:
+        item["free_quantity"] = _f(None)   # "3.50" under "Sch." is money or a rate, not goods
     pack_at = cols.get("pack")
     if pack_at is not None and "qty" in _norm(header_row[pack_at]):
         for idx, heading in enumerate(header_row):
@@ -1913,14 +1942,16 @@ def _build_item(row, cols: dict, header_row, gst_cols: List[int],
     # split: the first number is the rate, the second is the tax.
     gst_vals = []
     whole_rate = None   # from a column printing the line's whole GST rate
-    for gi in gst_cols:
+    # The whole rate first, wherever it is printed: it says what the heads hold.
+    for gi in sorted(gst_cols, key=lambda i: not (
+            i < len(header_row) and _is_whole_rate(_norm(header_row[i]), header_row))):
         if gi >= len(row):
             continue
         numbers = [float(n.replace(",", "")) for n in _NUM.findall(str(_unwrapped_number(row[gi]) or ""))]
         if not numbers:
             continue
         head = _norm(header_row[gi]) if gi < len(header_row) else ""
-        if head in _BARE_TAX_RATE:
+        if _is_whole_rate(head, header_row):
             # Troikaa's "Tax%" prints "6.00/6.00": CGST over SGST, both halves
             # of one slab. A single figure is the line's whole rate: split
             # between CGST and SGST within a state, all IGST across states.
@@ -1947,6 +1978,9 @@ def _build_item(row, cols: dict, header_row, gst_cols: List[int],
             at = next((i for i, n in enumerate(numbers) if _is_gst_rate(n)), None)
         rate = numbers[at] if at is not None else None
         which = _tax_head(head, interstate, local)
+        if whole_rate and rate and len(numbers) == 1 and marked is None and "%" not in head and "rate" not in head \
+                and abs(rate - whole_rate / (1 if which == "igst" else 2)) > 0.001:
+            rate = None   # "CGST 9.00" on a 5% line is nine rupees of tax, not 9%
         if rate is None:
             # No figure here can be a rate, so the cell holds the TAX ITSELF.
             # Menarini heads its column just "CGST" and prints 28.08 under it,
@@ -2018,6 +2052,21 @@ def _build_item(row, cols: dict, header_row, gst_cols: List[int],
                 if not (item.get("net_amount") or {}).get("value"):
                     item["net_amount"] = _f(f"{float(base) + tax_f:.2f}", confidence=_DERIVED_CONFIDENCE)
                 break
+
+    # "GST% | GST Amt": the tax as the bill prints it, not worked out from the rate.
+    printed_tax = next((i for i, c in enumerate(header_row) if _norm(c) in _WHOLE_TAX and i < len(row)
+                        and i not in cols.values()), None)
+    tax = _num(_unwrapped_number(row[printed_tax])) if printed_tax is not None else None
+    base = _tax_base(item, cell("rate"))
+    percent = whole_rate if whole_rate is not None else sum(gst_vals)
+    if tax and base and percent and abs(float(base) * percent / 100 - float(tax)) <= max(0.05, 0.003 * float(tax)) \
+            and not any(_num((item.get(f"{h}_amount") or {}).get("value")) for h in ("cgst", "sgst", "igst", "utgst")):
+        heads = ["igst"] if interstate or (item.get("igst_percent") or {}).get("value") else \
+            ["cgst", local or "sgst"] if interstate is False or whole_rate is not None else ["cgst"]
+        paise = round(float(tax) * 100)
+        for n, head in enumerate(heads):
+            item[f"{head}_percent"] = _f(f"{percent / len(heads):g}")
+            item[f"{head}_amount"] = _f(f"{(paise + n) // len(heads) / 100:.2f}")
 
     # Within a state CGST and SGST are always the same rate and amount. When
     # only one head was recognised and a column we did not claim holds that

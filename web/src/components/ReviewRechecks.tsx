@@ -34,7 +34,9 @@ function Reviewer({ detail, done }: { detail: ReviewDetail; done: (action: () =>
     return (
       <div>
         <input className="field-input" aria-label={row === null ? name : `${name}, row ${row}`} value={edits[k] ?? f.value ?? ''}
-          style={{ borderLeftColor: k in edits ? 'var(--success)' : doubt ? 'var(--warning)' : wanted ? 'var(--primary-color)' : undefined, minWidth: 90 }}
+          style={{ borderLeftColor: k in edits ? 'var(--success)' : doubt ? 'var(--warning)' : wanted ? 'var(--primary-color)' : undefined,
+            // A product's name has to be read in full to be compared.
+            minWidth: row !== null && (f.value ?? '').length > 12 ? `${Math.min(34, f.value!.length + 5)}ch` : 90 }}
           onChange={(e) => setEdits({ ...edits, [k]: e.target.value })} />
         {(doubt || wanted) && <div className="text-muted" style={{ fontSize: 12 }}>
           {[doubt && f.confidence ? `${doubt} (${f.confidence}%)` : doubt, wanted && 'User asked', wanted?.userValue && `User says ${wanted.userValue}`].filter(Boolean).join(' · ')}

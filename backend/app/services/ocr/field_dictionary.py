@@ -57,7 +57,7 @@ LINE_COLUMNS: Dict[str, Tuple[List[str], List[str]]] = {
     # "D.Qty" (IPCA): the deal quantity - goods given free on the scheme.
     # Not "Bonus Disc." (Medley): a discount rate, not free goods - but "Disc.
     # Qty" (K Sales) is: the quantity given as discount, read whole.
-    "free_quantity": (["freeqty", "frqty", "schemeqty", "dealqty", "discqty", "free", "fqty", "scheme",
+    "free_quantity": (["freeqty", "frqty", "schemeqty", "schqty", "schmqty", "dealqty", "discqty", "free", "fqty", "scheme",
                        "bonus"],
                       ["%", "value", "amount", "disc"]),
     # "Billed Qty." before a bare "qty": Cipla prints "Loose Qty" (mostly empty)

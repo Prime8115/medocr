@@ -434,7 +434,7 @@ def _resolve_gstins(fields: dict, text: str, stream_text: str = "") -> List[str]
             _set(fields, "supplier", "gstin", None, confidence=None)
             return [f"The supplier GSTIN was read as {supplier}, which is this shop's own - "
                     "please enter the supplier's."]
-        return []
+        return _one_gstin_two_parties(fields, text, found, supplier, buyer)
     supplier_pan = supplier[2:12] if gstin_is_valid(supplier) and supplier[2:12] in businesses else None
     buyer_pan = buyer[2:12] if gstin_is_valid(buyer) and buyer[2:12] in businesses else None
 
@@ -495,6 +495,36 @@ def _resolve_gstins(fields: dict, text: str, stream_text: str = "") -> List[str]
         else:
             supplier_pan = None
     return _apply(fields, businesses, supplier, buyer, supplier_pan, buyer_pan)
+
+
+_OWN_LABEL = re.compile(r"\b(?:our|supplier'?s?|seller'?s?|vendor'?s?)\s*(?:gst|registration)", re.I)
+
+
+def _one_gstin_two_parties(fields: dict, text: str, found: List[Tuple[int, str]], supplier: str,
+                           buyer: str) -> List[str]:
+    """One GSTIN on the page, read as the supplier's. Printed in the buyer's
+    block it is the buyer's, and the supplier has printed none."""
+    names = _value(fields, "supplier", "name"), _value(fields, "bill_to", "name")
+    if not supplier or not all(names) or _same_name(*names):
+        return []
+    if not found:
+        # A photo, with no text to look in: two businesses cannot share a GSTIN.
+        if supplier == buyer:
+            fields["supplier"]["gstin"]["confidence"] = min(fields["supplier"]["gstin"].get("confidence") or 0.3, 0.3)
+            return [f"The same GSTIN, {supplier}, was read for the supplier and the buyer - please check whose it is."]
+        return []
+    if found[0][1] != supplier or _nearest_below_label(text, found) != supplier[2:12]:
+        return []
+    line = next(ln for ln in text.splitlines() if supplier in ln.upper())
+    above = name_above(text, supplier)
+    if _OWN_LABEL.search(line) or (above and _same_name(above, names[0])):
+        return []
+    if not buyer:
+        _set(fields, "bill_to", "gstin", supplier)
+    _set(fields, "supplier", "gstin", None, confidence=None)
+    if _value(fields, "supplier", "pan").upper() == supplier[2:12]:
+        _set(fields, "supplier", "pan", None, confidence=None)
+    return [f"The only GSTIN printed, {supplier}, is the buyer's - please enter the supplier's."]
 
 
 def _apply(fields: dict, businesses, supplier: str, buyer: str,

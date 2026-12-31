@@ -117,3 +117,34 @@ def test_two_rechecks_at_once_are_one(soham):
                                                  json={"level": "FIELD", "fields": [{"fieldId": 4}]}))
     assert {r.status_code for r in answers} == {202}, [r.text for r in answers]
     assert len({r.json()["recheckId"] for r in answers}) == 1 and len(held) == 1
+
+
+def test_samples_read_at_the_same_moment_are_all_counted(soham):
+    """Each was measured before the other was there: ten right samples could leave
+    the field one short of its ten for good."""
+    from app.models.field_training import FieldTraining, FieldTrainingSample
+    from app.services import field_training
+
+    soham.portal("POST", "/fields", 201, json={
+        "code": "food_licence", "name": "Food licence", "field_type": "header", "data_type": "string",
+        "description": 'Label "FSSAI No"', "map_to": [soham.purchase["id"]]})
+    with soham.db() as s:
+        training = s.query(FieldTraining).one()
+        rows = [FieldTrainingSample(training_id=training.id, source="ADMIN_UPLOAD", expected=f"1072{n}", tries=1)
+                for n in range(CALLERS)]
+        s.add_all(rows)
+        s.commit()
+        ids = [r.id for r in rows]
+
+    def finish(i):
+        with soham.db() as s:
+            sample = s.get(FieldTrainingSample, ids[i])
+            t = s.get(FieldTraining, sample.training_id)
+            field_training._judge_with(s, sample, {"page_text": f"FSSAI No: 1072{i}\nTotal"},
+                                       field_training._setting(s, t))
+            s.commit()
+
+    _at_once(finish)
+    with soham.db() as s:
+        training = s.query(FieldTraining).one()
+        assert (training.sample_count, training.accuracy) == (CALLERS, 100.0)

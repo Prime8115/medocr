@@ -2,7 +2,7 @@
 
 For an ERP partner (SohamERP, say) whose central server sends its clients'
 invoices, orders and GRNs to MediScan and gets the fields back. It follows the
-partner's integration document v1.4. The partner's own ERP receiver, its client
+partner's integration document v1.4. What was tested: [PARTNER_UAT.md](PARTNER_UAT.md). The partner's own ERP receiver, its client
 list and what its admins can see are in [PARTNER_TIER.md](PARTNER_TIER.md).
 
 ## Setting up, in the portal
@@ -134,8 +134,9 @@ until fewer than 5 minutes remain. Send it as `Authorization: Bearer ...`.
 
 MediScan takes the caller's address from the `X-Real-IP` header its own proxy
 sets, and only when the connection comes from this machine or a private network.
-The proxy must overwrite that header, as `deploy/nginx.example.conf` and
-`partner-deploy/Caddyfile` do.
+The proxy must overwrite that header, as `partner-deploy/Caddyfile` does (nginx:
+`proxy_set_header X-Real-IP $remote_addr;`), and must take bodies of 26 MB and wait
+60 seconds for an answer.
 
 ## Sending a document
 
