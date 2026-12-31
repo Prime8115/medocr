@@ -2,7 +2,9 @@
 
 Run on 31 December 2026 against a real server on PostgreSQL 16, over HTTP as Soham's server would call it, and in
 a browser as MediScan's admin, a partner admin and a view-only user. Every document in it was made up. A stand-in
-answered for the AI in these runs; `backend/tests/live/test_live_partner.py` asks the real one.
+answered for the AI in these runs. The real AI was then asked, the same day, for a phone photo, a recheck of its
+fields, a sales order, and a partner's own field known only by its hint: all right
+(`backend/tests/live/test_live_partner.py`, which runs again every night).
 
 | Part | Requirements checked | Pass |
 |---|---|---|

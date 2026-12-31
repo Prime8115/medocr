@@ -57,6 +57,8 @@ The single `partner-deploy/.env` is read by Compose and the backend. The web API
 | `CORS_ORIGINS` | Allowed browser origins | Include exact `https://WEB_DOMAIN`; no wildcard |
 | `SOURCE_ENCRYPTION_KEYS` | Encrypt exact originals | Optional Fernet keys, newest first; retain old keys on rotation |
 | `STORAGE_BACKEND`, `STORAGE_LOCAL_DIR` | Source storage | `local` and `/app/storage` for this single-server stack |
+| `PUBLIC_BASE_URL` | Start of the links the partner API returns (`documentUrl`) | `https://<api-domain>` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Password codes, and alerts about training and keys about to expire | Your mail account; without it no email is sent and an admin resets passwords |
 | `COMPOSE_PROJECT_NAME` | Isolates Docker resources | Unique per server if another MediScan stack exists |
 | `MEDISCAN_API_PORT`, `MEDISCAN_WEB_PORT` | Existing-proxy loopback ports | Default 8090/8091; choose unused distinct ports if needed |
 
@@ -92,7 +94,7 @@ docker compose --env-file partner-deploy/.env -f partner-deploy/compose.yaml -f 
 curl --fail http://127.0.0.1:8090/health
 ```
 
-Configure the host proxy so `https://<api-domain>` forwards to `127.0.0.1:8090` and `https://<web-domain>` forwards to `127.0.0.1:8091`. Preserve the incoming `Host` header, forward HTTPS scheme information, and set `X-Real-IP` to the caller's address (nginx: `proxy_set_header X-Real-IP $remote_addr;`): the partner API checks its allowed IPs against it. Change `MEDISCAN_API_PORT` and `MEDISCAN_WEB_PORT` in `.env` if those local ports are occupied. Keep them bound to `127.0.0.1`, and verify the public HTTPS URLs after the proxy is configured.
+Configure the host proxy so `https://<api-domain>` forwards to `127.0.0.1:8090` and `https://<web-domain>` forwards to `127.0.0.1:8091`. Preserve the incoming `Host` header, forward HTTPS scheme information, and set `X-Real-IP` to the caller's address (nginx: `proxy_set_header X-Real-IP $remote_addr;`): the partner API checks its allowed IPs against it. Let the proxy take bodies of 26 MB and wait 60 seconds for an answer (nginx: `client_max_body_size 26m; proxy_read_timeout 60s;`): nginx refuses anything over 1 MB unless told, and a scan or recheck can answer after 30 seconds. Change `MEDISCAN_API_PORT` and `MEDISCAN_WEB_PORT` in `.env` if those local ports are occupied. Keep them bound to `127.0.0.1`, and verify the public HTTPS URLs after the proxy is configured.
 
 These loopback addresses assume the existing reverse proxy runs on the **host**. If SohamERP's proxy is itself a container, `127.0.0.1` inside that container is different. Connect the proxy to a shared Docker network and proxy to the `backend:8080` and `web:80` service names, or have the infrastructure team provide a private host-gateway route. Do not change the override to a public `0.0.0.0` bind to solve that routing issue.
 
@@ -108,6 +110,10 @@ SohamERP still needs to choose which product receives purchase entries and imple
 ### Android pilot build
 
 After the public API endpoint works, run the repository's **Build Android APK** GitHub Actions workflow with `api_url=https://<api-domain>`. Download its `mediscan-apk` artifact and install it on pilot devices. The API URL is compiled into the APK; changing the server environment does not change installed apps. Confirm the app reaches this instance and that a correction saved on one device appears on another. The current workflow produces a pilot APK; production app signing, release ownership and distribution still need a SohamERP/MediScan release decision.
+
+### The partner portal and API
+
+After an update to this version, or a first install: sign in as the platform admin, register the partner under **ERP partners** with a short code, and give it a first admin. The rest - business types, documents, fields, keys, uploads, rechecks - is in the [partner API guide](PARTNER_API.md), and the test to run before going live is at the end of the [acceptance record](PARTNER_UAT.md). The update adds four database migrations, which run at startup and keep existing data.
 
 ## ERP connectivity for SohamERP and other customers
 
