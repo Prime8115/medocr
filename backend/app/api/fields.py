@@ -102,7 +102,7 @@ def platform_change_field(field_id: str, body: FieldIn, db: Session = Depends(ge
 @partner_router.get("/fields")
 def partner_fields(db: Session = Depends(get_db), ctx=Depends(require_partner_admin)):
     _user, partner = ctx
-    rows = [field_config.field_view(f) for f in field_config.fields_visible(db, partner.id)]
+    rows = partner_setup.available_fields(db, partner.id)
     db.commit()
     return rows
 

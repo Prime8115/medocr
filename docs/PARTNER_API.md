@@ -2,7 +2,7 @@
 
 For an ERP partner (SohamERP, say) whose central server sends its clients'
 invoices, orders and GRNs to MediScan and gets the fields back. It follows the
-partner's integration document v1.4. The partner's own ERP receiver, its client
+partner's integration document v1.4. What was tested: [PARTNER_UAT.md](PARTNER_UAT.md). The partner's own ERP receiver, its client
 list and what its admins can see are in [PARTNER_TIER.md](PARTNER_TIER.md).
 
 ## Setting up, in the portal

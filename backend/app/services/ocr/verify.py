@@ -110,7 +110,7 @@ def _line(i: int, key: str) -> str:
 
 # ------------------------------------------------------------------ checks ---
 
-def _check_reconciliation(c: _Checks, report: dict) -> None:
+def _check_reconciliation(c: _Checks, report: dict, printed: Optional[str] = None) -> None:
     ok = report.get("total_reconciles")
     if ok is True:
         c.add("total_reconciles", "Lines add up to the bill total", "pass",
@@ -118,7 +118,7 @@ def _check_reconciliation(c: _Checks, report: dict) -> None:
     elif ok is False:
         c.add("total_reconciles", "Lines add up to the bill total", "fail",
               f"The lines add up to {report.get('line_items_total')}, which does not reach "
-              "the total printed on the bill.", ["invoice.total_amount"])
+              f"the total printed on the bill{f' ({printed})' if printed else ''}.", ["invoice.total_amount"])
     else:
         c.add("total_reconciles", "Lines add up to the bill total", "fail",
               "The bill's total could not be read, so the lines cannot be checked against it.",
@@ -798,7 +798,7 @@ def verify_invoice(fields: dict, report: dict, today: Optional[_dt.date] = None,
     items = fields.get("line_items") or []
     today = today or _dt.date.today()
     c = _Checks()
-    _check_reconciliation(c, report)
+    _check_reconciliation(c, report, ((fields.get("invoice") or {}).get("total_amount") or {}).get("value"))
     _check_cross_foot(c, fields, report)
     _check_words(c, report)
     _check_item_count(c, report, items)

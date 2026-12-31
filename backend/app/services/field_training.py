@@ -115,6 +115,13 @@ def _teaches(setting: dict, reading: dict, expected) -> Optional[str]:
     return best[0][0][:120]
 
 
+def _hold(db: Session, training_id: int) -> FieldTraining:
+    """The training, for this transaction alone. Taken before its samples are
+    touched: two samples read at the same moment would each be measured without
+    the other, and the count stay one short for good."""
+    return db.query(FieldTraining).filter(FieldTraining.id == training_id).with_for_update().populate_existing().one()
+
+
 def judge(db: Session, t: FieldTraining) -> None:
     """Measure the field again on its newest samples and set its status."""
     samples = (db.query(FieldTrainingSample).filter(FieldTrainingSample.training_id == t.id,
@@ -223,10 +230,11 @@ def run(sample_id: int) -> None:
 
 
 def _judge_with(db: Session, sample: FieldTrainingSample, reading: dict, setting: dict) -> None:
+    t = _hold(db, sample.training_id)
     sample.reading, sample.run_after, sample.error = reading, None, None
     sample.label = _teaches(setting, reading, sample.expected)
     db.flush()
-    judge(db, db.get(FieldTraining, sample.training_id))
+    judge(db, t)
 
 
 def from_scan(db: Session, scan: PartnerScan, doc: Document, code: str, expected, user_id: Optional[str]) -> None:
@@ -234,6 +242,7 @@ def from_scan(db: Session, scan: PartnerScan, doc: Document, code: str, expected
     t = of_document(db, scan.document_type_id).get(code)
     if t is None:
         return
+    t = _hold(db, t.id)
     db.query(FieldTrainingSample).filter(FieldTrainingSample.training_id == t.id,
                                          FieldTrainingSample.scan_id == scan.id).delete()
     sample = FieldTrainingSample(training_id=t.id, source=CONFIRMED, scan_id=scan.id, expected=expected, tries=0,
@@ -271,7 +280,7 @@ def from_confirmation(db: Session, scan: PartnerScan, doc: Document, config: Dic
 
 
 def remove(db: Session, sample: FieldTrainingSample) -> None:
-    t = db.get(FieldTraining, sample.training_id)
+    t = _hold(db, sample.training_id)
     db.delete(sample)
     db.flush()
     judge(db, t)
